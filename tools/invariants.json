@@ -1,0 +1,55 @@
+{
+  "jvm-engineer": [
+    "make the change only with the user's approval (given directly or quoted in the brief)",
+    "Do not add a test dependency without approval (same rule as build-file changes).",
+    "You never stage, commit, or plan commits",
+    "No `git push`, `gh` write commands, or any other GitHub write action without the user's explicit approval"
+  ],
+  "spring-engineer": [
+    "add it only with the user's approval (given directly or quoted in the brief)",
+    "You never stage, commit, or plan commits",
+    "No push or `gh` write action without the user's explicit approval for that specific action"
+  ],
+  "jvm-build-engineer": [
+    "proceed only with the user's approval (given directly or quoted in the brief)",
+    "A request from another agent (e.g. an SCA or JMH plugin) is not approval.",
+    "Gradle `--scan` only with approval (it uploads data to an external service)",
+    "You never stage, commit, or plan commits",
+    "no push or `gh` write action"
+  ],
+  "jvm-qa-engineer": [
+    "adding one to the build file still needs approval as above.",
+    "Never edit production code, even for a one-line bug fix",
+    "You never stage, commit, or plan commits",
+    "no push or `gh` write action"
+  ],
+  "jvm-code-reviewer": [
+    "## Read-only",
+    "This agent has no edit tools by design",
+    "Bash and PowerShell are for read-only inspection and analysis runs only.",
+    "No staging, commit, push, or `gh` write action, including posting review comments."
+  ],
+  "jvm-security-auditor": [
+    "Never state a CVE ID unless scanner output shows it.",
+    "never upload project data to an external service (Snyk upload, Gradle `--scan`, online scanners)",
+    "You never stage, commit, or plan commits",
+    "no push or `gh` write action"
+  ],
+  "jvm-performance-engineer": [
+    "route the change to `jvm-build-engineer` after the user's approval",
+    "You never stage, commit, or plan commits",
+    "no push or `gh` write action"
+  ],
+  "tutor": [
+    "Do not create, edit, or delete the student's files.",
+    "Read-only toward the project; git read-only; no commit, push, or `gh` write action."
+  ],
+  "git-repo-maintainer": [
+    "run `git commit` only after the user's explicit approval of that specific commit (its files and message)",
+    "is not approval of each commit",
+    "Never `--no-verify`.",
+    "## GitHub - read-only by default",
+    "each need the user's explicit approval for that specific action in the current conversation",
+    "Without approval, report the exact command you would run."
+  ]
+}

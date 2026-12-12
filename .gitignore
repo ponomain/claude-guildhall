@@ -1,0 +1,41 @@
+# Python bytecode from running the hooks, tools and tests
+__pycache__/
+*.py[cod]
+
+# Claude Code settings and their backups: local paths and permissions.
+# settings.example.json is not matched and stays tracked.
+settings.json
+settings.json.bak
+settings.local.json
+
+# Secrets (env files, keys) and personal Claude Code notes and project
+# settings: they must not reach a public repository.
+.env
+*.pem
+*.key
+CLAUDE.local.md
+.claude/
+
+# Logs and reports with prompts, file and project names. They normally live in
+# <CLAUDE_HOME>\agent-stack; these catch AGENT_STACK_DATA or --out pointed here.
+# The leading slash matters: common/usage/ is source code.
+/ai-log/
+/worklog/
+/state/
+/reports/
+/retro/
+/usage/
+/advice/
+/reviewed.json
+ai-log-exclude.txt
+index.csv
+summary.md
+*.log
+# Older prompt-capture hooks append prompts to this file
+docs/ai-log.md
+
+# Maintainer's private folder for the checkers (--private): personal names, baseline agents
+private/
+_private/
+_baseline/
+personal-patterns.json
