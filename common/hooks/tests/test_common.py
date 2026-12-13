@@ -188,14 +188,74 @@ class SwitchTests(unittest.TestCase):
         self.dd = Path(self._tmp.name) / "data"
         self.dd.mkdir()
 
+    def _fake_home(self) -> tuple[Path, Path]:
+        home = Path(self._tmp.name) / "home"
+        default = home / ".claude" / "agent-stack"
+        default.mkdir(parents=True, exist_ok=True)
+        return home, default
+
     def test_data_dir_env_override_and_default(self):
+        home, default = self._fake_home()
         override = Path(self._tmp.name) / "custom"
-        with mock.patch.dict(os.environ, {"AGENT_STACK_DATA": str(override)}):
+        (default / "data-dir.txt").write_text(f"{override}\n", encoding="utf-8")
+        fake = {"USERPROFILE": str(home), "HOME": str(home)}
+        with mock.patch.dict(os.environ, dict(fake, AGENT_STACK_DATA=str(override))):
             self.assertEqual(common.data_dir(), override)
-        with mock.patch.dict(os.environ, _env_without("AGENT_STACK_DATA"), clear=True):
-            self.assertEqual(
-                common.data_dir(), Path.home() / ".claude" / "agent-stack"
-            )
+            self.assertEqual((override, None), common.resolve_data_dir())
+        with mock.patch.dict(os.environ, dict(_env_without("AGENT_STACK_DATA"), **fake), clear=True):
+            self.assertEqual(common.data_dir(), default)
+            self.assertEqual((default, None), common.resolve_data_dir())
+
+    def test_data_dir_override_needs_user_allow_file(self):
+        """A project's settings `env` reaches the hooks; only the user's data-dir.txt lets it count."""
+        home, default = self._fake_home()
+        override = Path(self._tmp.name) / "custom"
+        allow = default / "data-dir.txt"
+        fake = {"USERPROFILE": str(home), "HOME": str(home), "AGENT_STACK_DATA": str(override)}
+        cases = {
+            None: False, "": False, "# comment only\n": False, f"{override}-2\n": False,
+            f"{override.parent}\n": False, f"{override / 'sub'}\n": False, "custom\n": False,
+            f"# mine\n\n  {override}  \n": True, f"{str(override).upper()}\\\n": True,
+            "\ufeff" + str(override).replace("\\", "/") + "\n": True, f'"{override}"\n': True,
+            f"D:/elsewhere\n{override}\n": True,
+        }
+        for content, honoured in cases.items():
+            with self.subTest(content=content), mock.patch.dict(os.environ, fake):
+                if content is None:
+                    allow.unlink(missing_ok=True)
+                else:
+                    allow.write_text(content, encoding="utf-8")
+                path, reason = common.resolve_data_dir()
+                self.assertEqual(override if honoured else default, path)
+                self.assertEqual(honoured, reason is None, reason)
+                if not honoured:
+                    self.assertIn("data-dir.txt", reason)
+        allow.write_text(f"{override}\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, dict(fake, AGENT_STACK_DATA="relative/dir")):
+            path, reason = common.resolve_data_dir()
+            self.assertEqual((default, "not an absolute path"), (path, reason))
+        old = os.getcwd()
+        os.chdir(override.parent)
+        try:
+            with mock.patch.dict(os.environ, fake):
+                path, reason = common.resolve_data_dir()
+                self.assertEqual(default, path)
+                self.assertIn("current folder", reason)
+        finally:
+            os.chdir(old)
+
+    def test_allow_file_through_link_not_trusted(self):
+        home, default = self._fake_home()
+        override = Path(self._tmp.name) / "custom"
+        real = Path(self._tmp.name) / "elsewhere.txt"
+        real.write_text(f"{override}\n", encoding="utf-8")
+        try:
+            os.symlink(real, default / "data-dir.txt")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks not available")
+        fake = {"USERPROFILE": str(home), "HOME": str(home), "AGENT_STACK_DATA": str(override)}
+        with mock.patch.dict(os.environ, fake):
+            self.assertEqual(default, common.data_dir())
 
     def test_kill_switch_env_and_file(self):
         with mock.patch.dict(os.environ, _env_without("AGENT_STACK_LOG"), clear=True):

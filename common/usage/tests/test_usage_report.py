@@ -1,7 +1,8 @@
 """Tests for usage_report.py. Only synthetic transcripts in temp folders.
 
-Every test runs with the home folder (USERPROFILE/HOME) and the data dir (AGENT_STACK_DATA)
-pointed at a temp folder, so nothing under the real ~/.claude is read or written.
+Every test runs with the home folder (USERPROFILE/HOME) and the data dir (AGENT_STACK_DATA, listed in
+the fake home's data-dir.txt) pointed at a temp folder, so nothing under the real ~/.claude is read
+or written.
 """
 import contextlib
 import csv
@@ -22,6 +23,9 @@ SCRIPT = HERE.parent / "usage_report.py"
 COMMON = HERE.parent.parent / "hooks" / "agent_stack_common.py"
 sys.path.insert(0, str(HERE.parent))
 import usage_report as ur  # noqa: E402
+
+sys.path.insert(0, str(HERE.parent.parent / "hooks" / "tests"))
+from _isolation import isolated_env  # noqa: E402
 
 SID = "11111111-2222-3333-4444-555555555555"
 SID2 = "99999999-2222-3333-4444-555555555555"
@@ -151,8 +155,7 @@ class Base(unittest.TestCase):
         self.home = self.tmp / "home"
         self.projects = self.home / ".claude" / "projects"
         self.dd = self.tmp / "data"
-        env = mock.patch.dict(os.environ, {"USERPROFILE": str(self.home), "HOME": str(self.home),
-                                           "AGENT_STACK_DATA": str(self.dd)})
+        env = mock.patch.dict(os.environ, isolated_env(self.tmp, self.dd))
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop("AGENT_STACK_LOG", None)  # restored by env.stop

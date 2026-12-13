@@ -17,12 +17,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 USAGE = HERE.parent
 SCRIPT = USAGE / "advice_guard.py"
 sys.path.insert(0, str(USAGE))
 import advice_guard as ag  # noqa: E402
+
+sys.path.insert(0, str(USAGE.parent / "hooks" / "tests"))
+from _isolation import isolated_env  # noqa: E402
 
 MARK = "SECRETMARKER"  # same marker as test_usage_report.py; must never be logged
 # Machine-specific paths that must never appear in the guard's source: a drive-letter absolute
@@ -95,9 +99,7 @@ def _short_path(p: Path) -> str | None:
 def _env(tmp: Path) -> dict:
     """Child-process env whose home and data dir both point into the temp fixture."""
     env = dict(os.environ)
-    env["USERPROFILE"] = str(tmp / "home")
-    env["HOME"] = str(tmp / "home")
-    env["AGENT_STACK_DATA"] = str(tmp / "data")
+    env.update(isolated_env(tmp, tmp / "data"))
     return env
 
 
@@ -580,8 +582,8 @@ class TestCanary(GuardCase):
 class TestConstants(unittest.TestCase):
     def test_roots_default(self):
         tmp = Path(os.path.realpath(tempfile.mkdtemp()))
-        old = os.environ.get("AGENT_STACK_DATA")
-        os.environ["AGENT_STACK_DATA"] = str(tmp / "dd")
+        patcher = mock.patch.dict(os.environ, isolated_env(tmp, tmp / "dd"))
+        patcher.start()
         try:
             r = ag.Roots.default()
             self.assertEqual(r, ag.Roots(data=ag.common.data_dir(), home=Path.home()))
@@ -594,10 +596,7 @@ class TestConstants(unittest.TestCase):
             self.assertTrue(ag.ensure_canary(r.data))
             self.assertTrue(ag.canary_path(r).is_file())       # created at its data location
         finally:
-            if old is None:
-                os.environ.pop("AGENT_STACK_DATA", None)
-            else:
-                os.environ["AGENT_STACK_DATA"] = old
+            patcher.stop()
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_no_machine_specific_paths(self):

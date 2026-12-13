@@ -12,6 +12,8 @@ from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parent.parent
 ENV_DATA = "AGENT_STACK_DATA"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
 
 
 class _IsolatedCase(unittest.TestCase):
@@ -24,7 +26,7 @@ class _IsolatedCase(unittest.TestCase):
         self.cwd = self.base / "elsewhere"  # not the hooks folder
         self.cwd.mkdir()
         self.env = {k: v for k, v in os.environ.items() if k not in (ENV_DATA, "AGENT_STACK_LOG")}
-        self.env[ENV_DATA] = str(self.dd)
+        self.env.update(isolated_env(self.base, self.dd))
 
     def run_isolated(self, script, *args, stdin=b""):
         return subprocess.run(

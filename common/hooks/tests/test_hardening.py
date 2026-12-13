@@ -24,6 +24,9 @@ import agent_stack_common as common  # noqa: E402
 import retro_guard  # noqa: E402
 import state_tool  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
+
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SESSION = "0f0e0d0c-1111-4222-8333-444455556666"
 AGENT_ID = "a0123456789abcdef"
@@ -141,12 +144,17 @@ class DataDirTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        self.default = Path.home() / ".claude" / "agent-stack"
+        # Every value below is also listed in the fake home's data-dir.txt, so these tests check
+        # the absolute / not-inside-cwd rules on their own.
+        self.default = self.tmp / "home" / ".claude" / "agent-stack"
+
+    def _env(self, value) -> dict:
+        return isolated_env(self.tmp, value)
 
     def test_relative_override_ignored(self):
-        with mock.patch.dict(os.environ, {common.ENV_DATA: "rel\\data"}):
+        with mock.patch.dict(os.environ, self._env("rel\\data")):
             self.assertEqual(common.data_dir(), self.default)
-        with mock.patch.dict(os.environ, {common.ENV_DATA: "..\\data"}):
+        with mock.patch.dict(os.environ, self._env("..\\data")):
             self.assertEqual(common.data_dir(), self.default)
 
     def test_override_under_cwd_ignored(self):
@@ -157,16 +165,23 @@ class DataDirTests(unittest.TestCase):
         self.addCleanup(os.chdir, old)
         for value in (str(work / "sub"), str(work), str(work).upper() + "\\Data", str(work / "sub" / ".." / "x")):
             with self.subTest(value=value):
-                with mock.patch.dict(os.environ, {common.ENV_DATA: value}):
+                with mock.patch.dict(os.environ, self._env(value)):
                     self.assertEqual(common.data_dir(), self.default)
         sibling = self.tmp / "Proj-data"  # same prefix, not inside
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(sibling)}):
+        with mock.patch.dict(os.environ, self._env(sibling)):
             self.assertEqual(common.data_dir(), sibling)
 
     def test_valid_absolute_override(self):
         target = self.tmp / "custom"
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(target)}):
+        with mock.patch.dict(os.environ, self._env(target)):
             self.assertEqual(common.data_dir(), target)
+
+    def test_valid_absolute_override_not_listed_ignored(self):
+        target = self.tmp / "custom"
+        env = self._env(self.tmp / "something-else")
+        env[common.ENV_DATA] = str(target)
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(common.data_dir(), self.default)
 
 
 # ---------------------------------------------------------------- 5. append_jsonl reparse points
@@ -181,7 +196,7 @@ class AppendReparseTests(unittest.TestCase):
         self.dd.mkdir()
         self.outside = self.tmp / "outside"
         self.outside.mkdir()
-        patcher = mock.patch.dict(os.environ, {common.ENV_DATA: str(self.dd)})
+        patcher = mock.patch.dict(os.environ, isolated_env(self.tmp, self.dd))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -207,7 +222,7 @@ class AppendReparseTests(unittest.TestCase):
     def test_data_dir_itself_junction_refused(self):
         link = self.tmp / "dd-link"
         self._junction(link)
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(link)}):
+        with mock.patch.dict(os.environ, isolated_env(self.tmp, link)):
             self.assertFalse(common.append_jsonl(link / "errors.log", {"a": 1}))
         self.assertEqual(list(self.outside.iterdir()), [])
 
@@ -230,7 +245,7 @@ class _CliCase(unittest.TestCase):
     def _run(self, argv, stdin_text=""):
         out, err = io.StringIO(), io.StringIO()
         stdin = io.TextIOWrapper(io.BytesIO(stdin_text.encode("utf-8")), encoding="utf-8")
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(self.dd)}), \
+        with mock.patch.dict(os.environ, isolated_env(self.root, self.dd)), \
                 mock.patch.object(sys, "stdin", stdin), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = state_tool.main(argv)
@@ -385,7 +400,7 @@ class AgentLogContainmentTests(unittest.TestCase):
         shutil.copytree(FIXTURES, self.projects)
         self.transcript = self.projects / f"{SESSION}.jsonl"
         self.sub = self.projects / SESSION / "subagents" / f"agent-{AGENT_ID}.jsonl"
-        patcher = mock.patch.dict(os.environ, {common.ENV_DATA: str(self.data)})
+        patcher = mock.patch.dict(os.environ, isolated_env(self.tmp, self.data))
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -429,7 +444,7 @@ class AgentLogContainmentTests(unittest.TestCase):
 
     def test_stdin_cap_cli(self):
         env = {k: v for k, v in os.environ.items()}
-        env[common.ENV_DATA] = str(self.data)
+        env.update(isolated_env(self.tmp, self.data))
         big = self.payload(pad="x" * (2 * 1024 * 1024))
         self.assertGreater(len(big), agent_log.MAX_STDIN)
         proc = subprocess.run([sys.executable, "-I", str(HOOKS / "agent_log.py"), "subagent-stop"],
@@ -446,7 +461,7 @@ class RetroGuardCapTests(unittest.TestCase):
     def test_oversize_stdin_denied(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        env = dict(os.environ, **{common.ENV_DATA: str(Path(tmp.name) / "data")})
+        env = dict(os.environ, **isolated_env(Path(tmp.name), Path(tmp.name) / "data"))
         big = json.dumps({"hook_event_name": "PreToolUse", "pad": "x" * (retro_guard.MAX_STDIN + 10)}).encode()
         proc = subprocess.run([sys.executable, "-I", str(HOOKS / "retro_guard.py")],
                               input=big, capture_output=True, env=env, timeout=60)

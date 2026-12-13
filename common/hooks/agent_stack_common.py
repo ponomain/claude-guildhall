@@ -19,7 +19,9 @@ Decisions (stdlib only, no hard Windows-only calls):
   for its limits), JWTs, Slack xox?- tokens and webhook URLs, GitLab glpat- and Google AIza keys;
   every rule is linear-time. Not covered: lookalike-letter keys, URL/base64-encoded secrets, a
   value on the next line.
-- data_dir: AGENT_STACK_DATA is honoured only if absolute and not inside the cwd.
+- data_dir: AGENT_STACK_DATA is honoured only if absolute, not inside the cwd, and listed in the
+  user's `~/.claude/agent-stack/data-dir.txt` (resolved, case-folded); otherwise the default folder.
+  Not defended: a project `env` that overrides USERPROFILE/HOME itself (see docs/hook-schema.md).
 - append_jsonl refuses (log_error, class only) when the file, its folder or any component up to the
   data dir is a reparse point (symlink/junction), checked before and after mkdir.
 """
@@ -34,6 +36,8 @@ from pathlib import Path
 
 ENV_DATA = "AGENT_STACK_DATA"
 ENV_LOG = "AGENT_STACK_LOG"
+ALLOW_FILE = "data-dir.txt"
+ALLOW_MAX_BYTES = 64_000
 KILL_FILE = "OFF"
 EXCLUDE_FILE = "ai-log-exclude.txt"
 ERROR_LOG = "errors.log"
@@ -97,25 +101,67 @@ def is_within(child: str, parent: str) -> bool:
     return c == p or c.startswith(p + os.sep)
 
 
-def data_dir() -> Path:
-    """`AGENT_STACK_DATA` if absolute and outside the cwd, else `~/.claude/agent-stack`.
+def default_data_dir() -> Path:
+    return Path.home() / ".claude" / "agent-stack"
 
-    An override inside the current working directory (usually the project being worked on) is
-    ignored, so a repo-local `.env`/launcher cannot point the logs/state into the project tree.
+
+def _path_key(path) -> str:
+    return os.path.normcase(os.path.realpath(path)).rstrip("\\/").casefold()
+
+
+def override_allowed(path, default: Path | None = None) -> bool:
+    """True if `<default>/data-dir.txt` has a line naming `path` (resolved, case-folded).
+
+    Lines: one absolute path each; blank lines, `#` comments and surrounding double quotes are
+    ignored. A missing, unreadable or linked allow file allows nothing (fail closed)."""
+    allow = Path(default if default is not None else default_data_dir()) / ALLOW_FILE
+    try:
+        if is_reparse_point(allow):
+            return False
+        with open(allow, "rb") as fh:
+            raw = fh.read(ALLOW_MAX_BYTES).decode("utf-8-sig", errors="replace")
+        want = _path_key(path)
+        for line in raw.splitlines():
+            line = line.strip()
+            if len(line) > 1 and line[0] == line[-1] == '"':
+                line = line[1:-1].strip()
+            if not line or line.startswith("#") or not Path(line).is_absolute():
+                continue
+            if _path_key(line) == want:
+                return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def resolve_data_dir() -> tuple[Path, str | None]:
+    """(data dir, why AGENT_STACK_DATA was ignored or None).
+
+    The override counts only if it is absolute, not inside the current working directory, and
+    listed in `~/.claude/agent-stack/data-dir.txt`. A project's `.claude/settings.json` `env` block
+    reaches the hooks, so without the allow file a repository could move the logs away from the
+    user's exclude list and off switch; the allow file lives in the user's own folder.
     """
-    default = Path.home() / ".claude" / "agent-stack"
+    default = default_data_dir()
     override = os.environ.get(ENV_DATA)
     if not override:
-        return default
+        return default, None
     path = Path(override).expanduser()
     if not path.is_absolute():
-        return default
+        return default, "not an absolute path"
     try:
         if is_within(str(path), os.getcwd()):
-            return default
+            return default, "inside the current folder"
     except (OSError, ValueError):
-        return default
-    return path
+        return default, "cannot be checked"
+    if not override_allowed(path, default):
+        return default, f"not listed in {default / ALLOW_FILE}"
+    return path, None
+
+
+def data_dir() -> Path:
+    """The honoured `AGENT_STACK_DATA` (see resolve_data_dir), else `~/.claude/agent-stack`."""
+    return resolve_data_dir()[0]
 
 
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400

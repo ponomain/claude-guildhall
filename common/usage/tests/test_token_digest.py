@@ -25,6 +25,9 @@ from test_usage_report import (  # noqa: E402
     FORK, CWD, PROJ, OTHER_CWD, OTHER_PROJ)
 import usage_report as ur  # noqa: E402
 
+sys.path.insert(0, str(HERE.parent.parent / "hooks" / "tests"))
+from _isolation import isolated_env  # noqa: E402
+
 F = "FAKE" * 8
 OTHER = td.OTHER
 NOW = datetime(2026, 11, 26, 12, tzinfo=timezone.utc)
@@ -214,8 +217,7 @@ class Base(unittest.TestCase):
         self.home = self.tmp / "home"
         self.projects = self.home / ".claude" / "projects"
         self.dd = self.tmp / "data"
-        env = mock.patch.dict(os.environ, {"USERPROFILE": str(self.home), "HOME": str(self.home),
-                                           "AGENT_STACK_DATA": str(self.dd)})
+        env = mock.patch.dict(os.environ, isolated_env(self.tmp, self.dd))
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop("AGENT_STACK_LOG", None)  # restored by env.stop

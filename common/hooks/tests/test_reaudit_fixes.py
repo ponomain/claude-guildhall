@@ -24,6 +24,9 @@ import agent_stack_common as common  # noqa: E402
 import retro_guard as rg  # noqa: E402
 import state_tool  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
+
 SLUG = "demo-app-1a2b3c"
 HEX = "0123456789abcdef"
 AT = "@"  # assembled at runtime so the repo's e-mail scanner does not flag the fixtures
@@ -136,7 +139,7 @@ class HardlinkInboxTests(unittest.TestCase):
 
     def _run(self, argv):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(self.dd)}), \
+        with mock.patch.dict(os.environ, isolated_env(self.root, self.dd)), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = state_tool.main(argv)
         return code, out.getvalue(), err.getvalue()

@@ -1,7 +1,8 @@
 """Tests for explain_guard.py (PermissionRequest hook; fictitious data only).
 
 Each test runs the real script in a subprocess under `python -I` with USERPROFILE, HOME and
-AGENT_STACK_DATA pointing into a fresh temp folder, so nothing reaches a real profile.
+AGENT_STACK_DATA pointing into a fresh temp folder (listed in the fake home's data-dir.txt), so
+nothing reaches a real profile.
 """
 import json
 import os
@@ -44,6 +45,10 @@ class ExplainGuardCase(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items()
                     if k not in ("AGENT_STACK_DATA", "AGENT_STACK_EXPLAIN", "CLAUDE_CONFIG_DIR")}
         self.env.update(USERPROFILE=str(self.home), HOME=str(self.home), AGENT_STACK_DATA=str(self.dd))
+        # The override counts only when the fake home's data-dir.txt lists it.
+        self.allow = self.home / ".claude" / "agent-stack" / "data-dir.txt"
+        self.allow.parent.mkdir(parents=True)
+        self.allow.write_text(f"# allowed data folder\n{self.dd}\n", encoding="utf-8")
 
     def run_hook(self, data, raw=None, **env):
         stdin = raw if raw is not None else json.dumps(data).encode("utf-8")
@@ -168,6 +173,25 @@ class ExplainGuardTests(ExplainGuardCase):
         self.assertFalse((self.cwd / "inside").exists())
         self.assertTrue((self.home / ".claude" / "agent-stack" / "state").is_dir())
 
+    def test_data_dir_not_listed_ignored(self):
+        """A project's settings `env` can set AGENT_STACK_DATA; without the user's data-dir.txt it is ignored."""
+        contents = (None, "", "# only a comment\n", f"{self.base / 'other'}\n", f"{self.dd}-x\n", "data\n")
+        for n, content in enumerate(contents):
+            with self.subTest(content=content):
+                if content is None:
+                    self.allow.unlink(missing_ok=True)
+                else:
+                    self.allow.write_text(content, encoding="utf-8")
+                bad = payload(tool_input={"command": COMMAND}, agent_id=f"agent-unlisted-{n}")
+                self.assert_denied(self.run_hook(bad))
+                self.assertFalse(self.dd.exists(), "an unlisted override is never written")
+        self.assertTrue((self.home / ".claude" / "agent-stack" / "state" / "explain").is_dir())
+
+    def test_data_dir_listed_case_and_slash_insensitive(self):
+        self.allow.write_text("﻿" + str(self.dd).upper().replace("\\", "/") + "/\n", encoding="utf-8")
+        self.assert_denied(self.run_hook(payload(tool_input={"command": COMMAND})))
+        self.assertTrue((self.dd / "state" / "explain").is_dir())
+
     def test_data_dir_matches_shared_module(self):
         """explain_guard copies agent_stack_common.data_dir (standalone install); keep them equal."""
         if str(HOOKS) not in sys.path:
@@ -175,7 +199,8 @@ class ExplainGuardTests(ExplainGuardCase):
         import agent_stack_common
         import explain_guard
         from unittest import mock
-        for value in (None, str(self.dd), "relative/dir", str(self.cwd / "inside")):
+        unlisted = str(self.base / "unlisted")
+        for value in (None, str(self.dd), "relative/dir", str(self.cwd / "inside"), unlisted):
             env = {k: v for k, v in self.env.items() if k != "AGENT_STACK_DATA"}
             if value is not None:
                 env["AGENT_STACK_DATA"] = value
@@ -184,6 +209,8 @@ class ExplainGuardTests(ExplainGuardCase):
                 os.chdir(self.cwd)
                 try:
                     self.assertEqual(agent_stack_common.data_dir(), explain_guard.data_dir())
+                    expected = self.dd if value == str(self.dd) else self.home / ".claude" / "agent-stack"
+                    self.assertEqual(expected, agent_stack_common.data_dir())
                 finally:
                     os.chdir(old)
 

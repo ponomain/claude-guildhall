@@ -18,8 +18,9 @@ Decisions:
 - Stored data: one small file per agent under `<data dir>/state/explain/`, named by a hash of the
   validated `agent_id` and holding only the denial count. No command, description or agent type is
   stored. Counter files older than 7 days are pruned.
-- Data dir: same rule as agent_stack_common.data_dir (AGENT_STACK_DATA if absolute and outside the
-  cwd, else `~/.claude/agent-stack`). Copied, not imported, so the `guard` part installs one file.
+- Data dir: same rule as agent_stack_common.data_dir (AGENT_STACK_DATA if absolute, outside the cwd
+  and listed in `~/.claude/agent-stack/data-dir.txt`, else `~/.claude/agent-stack`). Copied, not
+  imported, so the `guard` part installs one file.
 - Off switch: environment variable AGENT_STACK_EXPLAIN=off.
 - Only checks that an explanation is present, not that it is true. Python 3.12, standard library.
 """
@@ -37,6 +38,8 @@ from pathlib import Path
 EVENT = "PermissionRequest"
 TOOLS = frozenset({"Bash", "PowerShell", "Monitor"})
 ENV_DATA = "AGENT_STACK_DATA"
+ALLOW_FILE = "data-dir.txt"
+ALLOW_MAX_BYTES = 64_000
 ENV_SWITCH = "AGENT_STACK_EXPLAIN"
 MAX_STDIN = 1_000_000
 MIN_SIDE = 10
@@ -56,6 +59,32 @@ DENY_MESSAGE = (
 )
 
 
+def _path_key(path) -> str:
+    return os.path.normcase(os.path.realpath(path)).rstrip("\\/").casefold()
+
+
+def _allowed(path: Path, default: Path) -> bool:
+    """`<default>/data-dir.txt` lists `path` (same rules as agent_stack_common.override_allowed)."""
+    allow = default / ALLOW_FILE
+    try:
+        if _is_link(allow):
+            return False
+        with open(allow, "rb") as fh:
+            raw = fh.read(ALLOW_MAX_BYTES).decode("utf-8-sig", errors="replace")
+        want = _path_key(path)
+        for line in raw.splitlines():
+            line = line.strip()
+            if len(line) > 1 and line[0] == line[-1] == '"':
+                line = line[1:-1].strip()
+            if not line or line.startswith("#") or not Path(line).is_absolute():
+                continue
+            if _path_key(line) == want:
+                return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
 def data_dir() -> Path:
     default = Path.home() / ".claude" / "agent-stack"
     override = os.environ.get(ENV_DATA)
@@ -71,7 +100,7 @@ def data_dir() -> Path:
         return default
     if child == cwd or child.startswith(cwd + os.sep):
         return default
-    return path
+    return path if _allowed(path, default) else default
 
 
 def explained(description) -> bool:

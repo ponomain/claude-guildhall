@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import agent_stack_cli as cli  # noqa: E402
 import agent_stack_common as common  # noqa: E402
+from _isolation import isolated_env  # noqa: E402
 from test_cli import CliTestCase, _make_dir_link  # noqa: E402
 
 CLI_PATH = Path(cli.__file__).resolve()
@@ -81,7 +82,7 @@ class SetupFlagTests(CliTestCase):
         link = self.base / "linked-data"
         if not _make_dir_link(link, real):
             self.skipTest("cannot create a symlink or a junction on this account")
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(link)}):
+        with mock.patch.dict(os.environ, isolated_env(self.base, link)):
             code, out, err = self.run_cli("setup", "done")
             self.assertEqual((code, out), (2, ""))
             self.assertTrue(err.startswith("refused: "))
@@ -103,7 +104,7 @@ class SetupFlagTests(CliTestCase):
         other = self.base / "other-data"
         other.mkdir()
         self.run_cli("setup", "done")
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(other)}):
+        with mock.patch.dict(os.environ, isolated_env(self.base, other)):
             self.assertEqual(self.run_cli("setup", "status"), (0, "pending\n", ""))
         # A relative override is ignored -> the default ~/.claude/agent-stack is used.
         home = self.base / "home"
@@ -118,7 +119,7 @@ class SetupIsolatedModeTests(unittest.TestCase):
     def test_runs_under_python_isolated_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
             dd = Path(tmp).resolve() / "data"
-            env = {**os.environ, common.ENV_DATA: str(dd)}
+            env = {**os.environ, **isolated_env(Path(tmp).resolve(), dd)}
 
             def run(*argv):
                 res = subprocess.run([sys.executable, "-I", str(CLI_PATH), *argv], capture_output=True,

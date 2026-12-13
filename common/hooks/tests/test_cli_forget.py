@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import agent_stack_cli as cli  # noqa: E402
 import agent_stack_common as common  # noqa: E402
+from _isolation import isolated_env  # noqa: E402
 from test_cli import CliTestCase, _make_dir_link  # noqa: E402
 
 CLI_PATH = Path(cli.__file__).resolve()
@@ -254,7 +255,7 @@ class ForgetTests(CwdMixin, CliTestCase):
         link = self.base / "linked-data"
         if not _make_dir_link(link, real):
             self.skipTest("cannot create a symlink or a junction on this account")
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(link)}):
+        with mock.patch.dict(os.environ, isolated_env(self.base, link)):
             self.assertEqual(self.run_cli("forget", str(self.proj), "--delete", "--expect-slug", self.slug)[0], 2)
         self.assertTrue((real / "ai-log" / self.slug / "a.jsonl").exists())
 
@@ -293,7 +294,7 @@ class ForgetIsolatedModeTests(unittest.TestCase):
             (dd / "ai-log" / slug / "2026-11-01.jsonl").write_text('{"p": 1}\n', encoding="utf-8")
             (dd / "worklog").mkdir()
             (dd / "worklog" / "2026-11.jsonl").write_text(json.dumps({"project": slug}) + "\n", encoding="utf-8")
-            env = {**os.environ, common.ENV_DATA: str(dd)}
+            env = {**os.environ, **isolated_env(base, dd)}
 
             def run(*argv):
                 res = subprocess.run([sys.executable, "-I", str(CLI_PATH), *argv], capture_output=True,

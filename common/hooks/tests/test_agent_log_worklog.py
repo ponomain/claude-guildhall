@@ -23,6 +23,9 @@ sys.path.insert(0, str(HOOKS))
 import agent_log  # noqa: E402
 import agent_stack_common as common  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
+
 SCRIPT = str(HOOKS / "agent_log.py")
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SESSION = "0f0e0d0c-1111-4222-8333-444455556666"
@@ -65,7 +68,7 @@ class WorklogHookTests(unittest.TestCase):
         self.sub = self.projects / SESSION / "subagents" / f"agent-{AGENT_ID}.jsonl"
         self.meta = self.sub.with_name(f"agent-{AGENT_ID}.meta.json")
         self.env = {k: v for k, v in os.environ.items() if k not in (common.ENV_DATA, common.ENV_LOG)}
-        self.env[common.ENV_DATA] = str(self.data)
+        self.env.update(isolated_env(self.tmp, self.data))
         patcher = mock.patch.dict(os.environ, self.env, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)

@@ -9,8 +9,9 @@ Decisions:
 - purge touches only regular files under <data>/ai-log, worklog, reports (never state/, OFF, the
   exclude list, errors.log). It validates every target BEFORE deleting anything and refuses the whole
   run if any directory or file resolves (symlink / junction / ..) outside the data dir, if N < 1, or
-  if the default data dir is not under the user's ~/.claude (AGENT_STACK_DATA set explicitly lifts
-  that last check). Links that stay inside the data dir are skipped, not followed.
+  if the default data dir is not under the user's ~/.claude (an AGENT_STACK_DATA override that is
+  honoured, i.e. listed in data-dir.txt, lifts that last check). status adds a `note:` line when
+  AGENT_STACK_DATA is set but ignored (reason only; the ignored value is not printed). Links that stay inside the data dir are skipped, not followed.
 - Nothing is ever deleted automatically; retention (e.g. 90 days) is applied only by running purge.
 - setup: first-run flag = presence of <data>/setup-done (content: ISO UTC timestamp of the first
   `setup done`). Prints exactly `pending` or `done`. A flag that is a link counts as pending; done/reset
@@ -110,11 +111,13 @@ def _walk_files(folder: Path, root: Path):
 
 def _check_data_dir_allowed(dd: Path) -> Path:
     resolved = dd.resolve()
-    if os.environ.get(common.ENV_DATA):
-        return resolved
+    honoured, ignored = common.resolve_data_dir()
+    if os.environ.get(common.ENV_DATA) and ignored is None and honoured == dd:
+        return resolved  # an override the user listed in data-dir.txt
     claude_home = (Path.home() / ".claude").resolve()
     if not _inside(resolved, claude_home):
-        raise Refused("the default data dir resolves outside ~/.claude; set AGENT_STACK_DATA explicitly to allow")
+        raise Refused("the default data dir resolves outside ~/.claude; to allow it, set AGENT_STACK_DATA "
+                      "to that folder and list the same path in data-dir.txt")
     return resolved
 
 
@@ -187,7 +190,7 @@ def _read_excludes(dd: Path) -> list[str]:
 
 
 def cmd_status() -> int:
-    dd = common.data_dir()
+    dd, ignored = common.resolve_data_dir()
     reasons = []
     if os.environ.get(common.ENV_LOG, "").strip().lower() == "off":
         reasons.append(f"{common.ENV_LOG}=off")
@@ -197,6 +200,8 @@ def cmd_status() -> int:
     except OSError:
         reasons.append("data dir unreadable")
     print(f"data dir: {dd}")
+    if ignored is not None:
+        print(f"note: {common.ENV_DATA} is set but ignored ({ignored}); the default folder is used")
     print("logging: " + (f"off ({', '.join(reasons)})" if reasons else "on"))
     for name in STATUS_DIRS:
         count, size = _folder_stats(dd / name)

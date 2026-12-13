@@ -19,6 +19,9 @@ sys.path.insert(0, str(HOOKS))
 
 import retro_digest as rd  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
+
 SLUG = "demo-app-1a2b3c"
 NOW = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -69,7 +72,7 @@ class _Case(unittest.TestCase):
 
     def run_main(self, argv):
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"AGENT_STACK_DATA": str(self.dd)}), \
+        with mock.patch.dict(os.environ, isolated_env(self.dd.parent, self.dd)), \
                 mock.patch.object(rd, "_now", return_value=NOW), contextlib.redirect_stdout(out):
             rc = rd.main(argv)
         return rc, out.getvalue()

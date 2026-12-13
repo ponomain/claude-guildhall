@@ -18,6 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent_stack_cli as cli  # noqa: E402
 import agent_stack_common as common  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
+
 DAY = 86400
 MARKER = "UNIQUE-MARKER-9f3a1c-do-not-print"
 
@@ -29,7 +32,7 @@ class CliTestCase(unittest.TestCase):
         self.base = Path(self._tmp.name).resolve()
         self.dd = self.base / "data"
         self.dd.mkdir()
-        patcher = mock.patch.dict(os.environ, {common.ENV_DATA: str(self.dd)})
+        patcher = mock.patch.dict(os.environ, isolated_env(self.base, self.dd))
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop(common.ENV_LOG, None)
@@ -159,6 +162,33 @@ class StatusTests(CliTestCase):
         self.assertIn("2 files", out)
         self.assertIn("excluded projects: 1", out)
         self.assertIn("on", out.lower())
+
+    def test_status_says_when_override_is_ignored(self):
+        _, out, _ = self.run_cli("status")
+        self.assertNotIn("ignored", out)
+        default = self.base / "home" / ".claude" / "agent-stack"
+        unlisted = self.base / "unlisted"
+        with mock.patch.dict(os.environ, {common.ENV_DATA: str(unlisted)}):
+            code, out, _ = self.run_cli("status")
+        self.assertEqual(0, code)
+        self.assertIn(f"data dir: {default}", out)
+        self.assertIn(f"{common.ENV_DATA} is set but ignored", out)
+        self.assertIn("data-dir.txt", out)
+        self.assertNotIn(str(unlisted), out, "the ignored value is not echoed")
+        self.assertFalse(unlisted.exists())
+
+    def test_purge_ignores_unlisted_override(self):
+        """An unlisted override falls back to the default dir, which purge checks like any default."""
+        unlisted = self.base / "unlisted"
+        victim = unlisted / "ai-log" / "a.jsonl"
+        victim.parent.mkdir(parents=True)
+        victim.write_text("x", encoding="utf-8")
+        t = time.time() - 100 * DAY
+        os.utime(victim, (t, t))
+        with mock.patch.dict(os.environ, {common.ENV_DATA: str(unlisted)}):
+            code, _, _ = self.run_cli("purge", "--older-than-days", "30")
+        self.assertEqual(0, code)
+        self.assertTrue(victim.exists())
 
     def test_status_reports_why_logging_is_off(self):
         self.run_cli("off")

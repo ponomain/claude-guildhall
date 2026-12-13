@@ -21,6 +21,9 @@ sys.path.insert(0, str(HOOKS))
 import retro_digest as rd  # noqa: E402
 import retro_guard as rg  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
+
 NOW = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
 
 
@@ -202,7 +205,7 @@ class TestGuardMain(_Case):
         return rc, err.getvalue()
 
     def test_main_process_contract(self):
-        env = dict(os.environ, AGENT_STACK_DATA=str(self.dd))
+        env = dict(os.environ, **isolated_env(self.base, self.dd))
         exe = [sys.executable, "-I", str(HOOKS / "retro_guard.py")]
         ok = subprocess.run(exe, input=json.dumps(self.payload("Read", self.digest)).encode(),
                             capture_output=True, env=env, timeout=30)
@@ -214,7 +217,7 @@ class TestGuardMain(_Case):
         self.assertEqual((junk.returncode, junk.stdout), (2, b""))
 
     def test_main_uses_data_dir(self):
-        with mock.patch.dict(os.environ, {"AGENT_STACK_DATA": str(self.dd)}), \
+        with mock.patch.dict(os.environ, isolated_env(self.base, self.dd)), \
                 mock.patch.object(sys, "stderr", io.StringIO()):
             rc = rg.main(json.dumps(self.payload("Read", self.digest)).encode())
         self.assertEqual(rc, 0)
@@ -247,7 +250,7 @@ def _clock(offset: timedelta = timedelta(0), frozen: datetime | None = None):
 class TestCheckRun(_Case):
     def check(self):
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"AGENT_STACK_DATA": str(self.dd)}), contextlib.redirect_stdout(out):
+        with mock.patch.dict(os.environ, isolated_env(self.base, self.dd)), contextlib.redirect_stdout(out):
             rc = rd.main(["--check-run"])
         return rc, out.getvalue()
 

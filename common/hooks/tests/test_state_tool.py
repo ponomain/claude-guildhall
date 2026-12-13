@@ -20,6 +20,9 @@ sys.path.insert(0, str(HOOKS))
 import agent_stack_common as common  # noqa: E402
 import state_tool  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
+
 SLUG = "demo-app-1a2b3c"
 SECTIONS = ("Goal", "Done", "In progress", "Next", "Open questions")
 
@@ -154,7 +157,7 @@ class CliTests(_TmpCase):
     def _run(self, argv, stdin_text=None):
         out, err = io.StringIO(), io.StringIO()
         stdin = io.TextIOWrapper(io.BytesIO((stdin_text or "").encode("utf-8")), encoding="utf-8")
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(self.dd)}), \
+        with mock.patch.dict(os.environ, isolated_env(self.root, self.dd)), \
                 mock.patch.object(sys, "stdin", stdin), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = state_tool.main(argv)
@@ -194,13 +197,13 @@ class CliTests(_TmpCase):
         # invalid UTF-8 on stdin -> exit 2, no traceback
         bad = io.TextIOWrapper(io.BytesIO(b"\xff\xfe\xfa"), encoding="utf-8")
         err = io.StringIO()
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(self.dd)}), \
+        with mock.patch.dict(os.environ, isolated_env(self.root, self.dd)), \
                 mock.patch.object(sys, "stdin", bad), contextlib.redirect_stderr(err):
             self.assertEqual(state_tool.main(["set", "jvm", SLUG, "Goal"]), 2)
         self.assertNotIn("Traceback", err.getvalue())
 
     def test_cli_end_to_end_subprocess_utf8(self):
-        env = dict(os.environ, **{common.ENV_DATA: str(self.dd)})
+        env = dict(os.environ, **isolated_env(self.root, self.dd))
         run = lambda *a, **k: subprocess.run(  # noqa: E731
             [sys.executable, "-I", str(HOOKS / "state_tool.py"), *a], env=env, capture_output=True, timeout=60, **k)
         p = run("set", "local-ai", SLUG, "Open questions", input="вопрос ✓".encode("utf-8"))

@@ -20,13 +20,16 @@ sys.path.insert(0, str(HOOKS))
 import agent_log  # noqa: E402
 import agent_stack_common as common  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
+
 SCRIPT = str(HOOKS / "agent_log.py")
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
 def _base_env(data: Path) -> dict:
     env = {k: v for k, v in os.environ.items() if k not in (common.ENV_DATA, common.ENV_LOG)}
-    env[common.ENV_DATA] = str(data)
+    env.update(isolated_env(data.parent, data))
     return env
 
 

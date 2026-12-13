@@ -12,6 +12,9 @@ sys.path.insert(0, str(HOOKS))
 
 import retro_guard as rg  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _isolation import isolated_env  # noqa: E402
+
 BOM = b"\xef\xbb\xbf"
 ENV_DATA = "AGENT_STACK_DATA"
 SLUG = "demo-app-1a2b3c"
@@ -25,7 +28,7 @@ class _Case(unittest.TestCase):
         self.dd = self.base / "data"
         self.dd.mkdir()
         self.env = {k: v for k, v in os.environ.items() if k not in (ENV_DATA, "AGENT_STACK_LOG")}
-        self.env[ENV_DATA] = str(self.dd)
+        self.env.update(isolated_env(self.base, self.dd))
         # process cwd must not contain the data dir (data_dir() ignores an override under the cwd)
         self.work = self.base / "work"
         self.work.mkdir()

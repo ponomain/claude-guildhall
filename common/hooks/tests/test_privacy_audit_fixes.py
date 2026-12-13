@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import agent_log  # noqa: E402
 import agent_stack_cli as cli  # noqa: E402
 import agent_stack_common as common  # noqa: E402
+from _isolation import isolated_env  # noqa: E402
 from test_cli import CliTestCase, _make_dir_link  # noqa: E402
 from test_cli_forget import SECRET, CwdMixin  # noqa: E402
 
@@ -196,7 +197,7 @@ class ExcludeAtomicWriteTests(CliTestCase):
         link = self.base / "linked-data"
         if not _make_dir_link(link, real):
             self.skipTest("cannot create a symlink or a junction on this account")
-        with mock.patch.dict(os.environ, {common.ENV_DATA: str(link)}):
+        with mock.patch.dict(os.environ, isolated_env(self.base, link)):
             code, _, err = self.run_cli("exclude", "add", str(self.base / "p3"))
         self.assertEqual(code, 2)
         self.assertTrue(err.startswith("refused: "))
@@ -238,7 +239,7 @@ class PrivacyPromptNotLoggedTests(unittest.TestCase):
         self.cwd = self.tmp / "demo-shop"
         self.cwd.mkdir()
         env = {k: v for k, v in os.environ.items() if k not in (common.ENV_DATA, common.ENV_LOG)}
-        env[common.ENV_DATA] = str(self.data)
+        env.update(isolated_env(self.tmp, self.data))
         patcher = mock.patch.dict(os.environ, env, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)

@@ -9,7 +9,7 @@ Placeholders (replace before running):
 - `<PROJECT>`: the project folder that has the old setup.
 - `<CLAUDE_HOME>`: your user-level `.claude` folder (`$env:USERPROFILE\.claude`).
 - `<STACK_DIR>`: the downloaded repository folder.
-- `<DATA_DIR>`: `<CLAUDE_HOME>\agent-stack`, or `AGENT_STACK_DATA` when that is absolute and outside the current folder.
+- `<DATA_DIR>`: `<CLAUDE_HOME>\agent-stack`, or `AGENT_STACK_DATA` when that is absolute, outside the current folder and listed in `<CLAUDE_HOME>\agent-stack\data-dir.txt` (see `docs\install-common.md`, Step 11).
 - `<HOOKS_DIR>`: `<CLAUDE_HOME>/agent-stack/hooks`.
 - `<PY>`: full path to a Python 3.12 `python.exe`.
 - `<BACKUP_DIR>`: a new, empty folder outside `<CLAUDE_HOME>` and `<PROJECT>`.
