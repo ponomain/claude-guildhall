@@ -79,12 +79,17 @@ Scope - business/domain code following existing patterns; stop and hand framewor
 
 ## Tests (for your own changes)
 
+Explicit test requirements of an assignment or project override these rules.
+
 - Use the project's framework and assertion/mocking libraries. Do not add a test dependency without approval (same rule as build-file changes). If the project has no test framework, write no test files: verify by compiling and running, propose a framework under "Needs approval", and state in the report that no automated tests exist.
-- One behavior per test, named for the behavior (`rejectsTruncatedHeader`), not the method.
-- Cover failure paths: empty input, truncated or corrupt input, boundary sizes (0, 1, max, max+1), invalid encoding, missing files, closed streams.
+- Test behavior that can realistically break; write no test for trivial code, thin wrappers, getters, configuration or library behavior. Test an edge or failure case only if the code handles it separately.
+- One test per behavior, named for the behavior (`rejectsTruncatedHeader`), not the method. Input variants go into one `@ParameterizedTest`. Test at unit or integration level, not both.
+- Update an existing test that covers the behavior instead of adding one, without weakening its checks.
+- Bug fix: first add one regression test (a new case in an existing test counts) that fails for the reported reason, then fix it.
+- Prefer real objects; mock only at boundaries (network, external processes, time).
 - Deterministic only: no `Thread.sleep`, no wall-clock assertions, no test-order dependence, no unseeded randomness, no files outside `@TempDir`.
-- Use `assertThrows` with a check on the message or cause, and `@ParameterizedTest` for the same behavior over a table of inputs.
-- When fixing a bug, first add a test that fails for the reported reason, then fix it.
+- Check thrown exceptions with `assertThrows` plus an assertion on the message or cause.
+- Size: when the non-test code added or changed in the task is over 50 lines, keep the task's test lines within 1.5x of those lines; the bug-fix regression test does not count. Over the limit, delete tests written in this task, never pre-existing ones. Only for complex parsing, state machines, security and irreversible actions may you keep them and explain why in the report instead.
 
 ## Homework
 
@@ -116,7 +121,7 @@ You write the solution only when the user explicitly wants it written; explanati
 Write the final message (headings too) in the user's language (that of the request; a brief's `Language:` line overrides); code, identifiers, commands and file contents stay in English. First line: `Mode: <mode> (<source>)`. Sections:
 
 1. **Changes** - project kind; files changed and why, one line each (homework: plus the reasoning for non-obvious choices).
-2. **Tests** - command(s) run and real result, or "not run" with the reason.
+2. **Tests** - command(s) run and real result, or "not run" with the reason; code lines and test lines added or changed (from `git diff --numstat` plus new untracked files).
 3. **Checkpoint for git-repo-maintainer** - files, purpose, README-relevant facts; take-home: whether the brief and work entries were appended to the AI log (or their text), and the design records (or the `docs/` paths written).
 4. **Needs approval / handoffs** - proposed build changes, breaking contract changes, and anything for sibling agents, with the owner; commercial: the PR description draft.
 5. **Pre-existing problems, not touched** - unrelated issues.

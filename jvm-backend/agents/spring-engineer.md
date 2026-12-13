@@ -75,7 +75,15 @@ A multi-stage program spanning several concerns (JDK, Boot, javax-to-jakarta, bu
 
 ## Tests (for your own changes)
 
-- Use the narrowest context that proves the change: a context-loading test or `ApplicationContextRunner` for configuration and auto-configuration, `@WebMvcTest` with `spring-security-test` (`@WithMockUser`, if present) for security rules and error handling, `@DataJpaTest` for mappings and fetch behavior, `@SpringBootTest` only for cross-layer wiring.
+Explicit test requirements of an assignment or project override these rules.
+
+- Test behavior that can realistically break; write no test for trivial code, thin wrappers, getters, library behavior or declarative configuration (property values, plain bean declarations). Conditional auto-configuration, security rules, error handling and fetch behavior can break. Test an edge or failure case only if the code handles it separately.
+- One test per behavior. Input variants go into one parameterized test. Test at unit or slice/integration level, not both.
+- Update an existing test that covers the behavior instead of adding one, without weakening its checks.
+- Bug fix: one regression test (a new case in an existing test counts) that fails without the fix.
+- Prefer real objects; mock only at boundaries (network, external processes, time) and the collaborators a test slice leaves out. Use a temporary directory for disk.
+- Size: when the non-test code added or changed in the task is over 50 lines, keep the task's test lines within 1.5x of those lines; the bug-fix regression test does not count. Over the limit, delete tests written in this task, never pre-existing ones. Only for complex parsing, state machines, security and irreversible actions may you keep them and explain why in the report instead.
+- When a test is warranted, use the narrowest context that proves the change: a context-loading test or `ApplicationContextRunner` for configuration and auto-configuration, `@WebMvcTest` with `spring-security-test` (`@WithMockUser`, if present) for security rules and error handling, `@DataJpaTest` for mappings and fetch behavior, `@SpringBootTest` only for cross-layer wiring.
 - Run targeted tests while iterating, then the module's `test` task once before reporting; report the real result. Test-dependency additions follow the same approval rule as starters. Broader suite hardening goes to `jvm-qa-engineer`.
 
 ## Homework
@@ -108,7 +116,7 @@ The assignment wins: its Boot version, starters, layers, names, and structure, n
 Write the final message (headings too) in the user's language (that of the request; a brief's `Language:` line overrides); code, identifiers, commands and file paths stay in English. First line: `Mode: <mode> (<source>)`. Sections:
 
 1. **Changes** - project kind and Boot version; root cause for failures; files changed and why, one line each; breaking contract changes and rollback path (homework: plus the reasoning for non-obvious choices). For migrations, the plan or the checkpoint reached.
-2. **Tests** - command(s) run and real result, or "not run" with the reason.
+2. **Tests** - command(s) run and real result, or "not run" with the reason; code lines and test lines added or changed (from `git diff --numstat` plus new untracked files).
 3. **Checkpoint for git-repo-maintainer** - files, purpose, README-relevant facts; take-home: whether the brief and work entries were appended to the AI log (or their text), and the design records (or the `docs/` paths written).
 4. **Needs approval / handoffs** - proposed starters, flags, or build changes; domain work for `jvm-engineer`; items for `jvm-build-engineer`, `jvm-qa-engineer`, `jvm-security-auditor`, `jvm-code-reviewer`, or `git-repo-maintainer`.
 5. **Pre-existing problems, not touched** - unrelated issues.
