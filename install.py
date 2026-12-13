@@ -43,6 +43,9 @@ from guildhall_setup.render import UnsafePathError, check_path  # noqa: E402
 EXIT_OK, EXIT_FAIL, EXIT_ARGS, EXIT_CANCEL = 0, 1, 2, 3
 # Claude Code versions below this apply the analysts' frontmatter hook barrier unreliably (spec).
 MIN_CLAUDE = (2, 1, 295)
+# The hooks are exec form (`command` + `args`); `args` was added in 2.1.139. Older versions ignore it
+# and would start python.exe without the script, so no hook would work: refused, not just warned.
+MIN_CLAUDE_HOOK_ARGS = (2, 1, 139)
 DESCRIPTIONS = {
     "jvm": "11 JVM agents, 6 skills, COMMERCIAL.md, /jvm",
     "local-ai": "9 local-AI agents, 15 skills, shared rules, /local-ai",
@@ -167,6 +170,9 @@ def preflight() -> Path:
         raise CheckFailed(f"{exc} (Python or the .claude folder)") from None
     if not Path(sys.executable).is_file():
         raise CheckFailed("cannot find the running python.exe")
+    if Path(sys.executable).suffix.lower() != ".exe":
+        raise CheckFailed("the running Python is not a .exe file; Claude Code starts the hooks directly, "
+                          "without a shell, so their command must be a real python.exe")
     return claude
 
 
@@ -219,7 +225,9 @@ def legacy_hooks(settings: dict) -> list[str]:
     for groups in settings.get("hooks", {}).values():
         for group in groups:
             for hook in group.get("hooks", []):
-                found.update(m.group(0) for m in _LEGACY.finditer(str(hook.get("command", ""))))
+                args = hook.get("args")
+                text = " ".join([str(hook.get("command", ""))] + ([str(a) for a in args] if isinstance(args, list) else []))
+                found.update(m.group(0) for m in _LEGACY.finditer(text))
     return sorted(found)
 
 
@@ -272,8 +280,19 @@ def check_warnings(args, settings: dict, parts: set[str], input_fn, out) -> None
             raise CheckFailed("older prompt-capture hooks found; remove them first or run without --yes to confirm")
         if not args.dry_run and not ask_yes_no(input_fn, out, "Continue anyway?", False):
             raise Cancelled
+    if not parts & parts_mod.HOOK_PARTS:
+        return
+    version = claude_version()
+    if version is not None and version < MIN_CLAUDE_HOOK_ARGS:
+        message = (f"Claude Code {'.'.join(map(str, version))} is older than "
+                   f"{'.'.join(map(str, MIN_CLAUDE_HOOK_ARGS))}, which added the hook option `args`; it would "
+                   "start python.exe without the hook script, so no hook of logging, guard or tokens would work. "
+                   "Update Claude Code first")
+        if args.dry_run:
+            out(f"Warning: {message}. A real install stops here.")
+            return
+        raise CheckFailed(message)
     if parts & parts_mod.ANALYST_PARTS:
-        version = claude_version()
         floor = ".".join(map(str, MIN_CLAUDE))
         if version is None:
             out(f"Warning: could not determine the Claude Code version. The analysts' read barrier needs {floor} "
@@ -339,10 +358,11 @@ def ask_exclusions(args, input_fn, out) -> list[str]:
 
 def _hook_line(h: st.HookEntry) -> str:
     matcher = f" [{h.matcher}]" if h.matcher else ""
-    return f"  {h.event}{matcher}: {h.command}"
+    return f"  {h.event}{matcher}: {h.shown()}"
 
 
-def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added, already, excludes, logging_new) -> None:
+def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added, already, upgraded, excludes,
+              logging_new) -> None:
     out(f"Claude folder: {claude}")
     out(f"Parts: {', '.join(sorted(parts)) or '(none)'} + /guildhall")
     for label, items in (("create", p.create), ("update", p.update), ("remove", p.remove)):
@@ -364,6 +384,10 @@ def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added
     if added:
         out(f"settings.json: add {len(added)} hook entr{'y' if len(added) == 1 else 'ies'}:")
         out("\n".join(_hook_line(h) for h in added))
+    if upgraded:
+        out(f"settings.json: switch {len(upgraded)} hook entr{'y' if len(upgraded) == 1 else 'ies'} of an older "
+            "install from shell form to exec form (command + args), in place:")
+        out("\n".join(_hook_line(h) for h in upgraded))
     if already:
         out(f"settings.json: {len(already)} hook entr{'y' if len(already) == 1 else 'ies'} already connected")
     if "logging" in parts:
@@ -376,7 +400,7 @@ def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added
 
 def _owned(h: st.HookEntry, claude: Path, files: dict[str, str]) -> bool:
     """An already-present hook counts as ours if it runs a script this manifest installed."""
-    script = st.script_path(h.command)
+    script = st.script_path(h.words())
     prefix = st.norm_path((claude / "agent-stack" / "hooks").as_posix()) + "/"
     if not script or not script.startswith(prefix):
         return False
@@ -412,10 +436,12 @@ def execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale,
                     if _cli_ok(hooks_dir, "exclude", "add", folder).startswith("added:"):
                         added_excludes.append(folder)
             _cli_ok(hooks_dir, "setup", "done")
-        merged, added, already = st.merge(st.load(settings_path), desired)
-        if added:
+        loaded = st.load(settings_path)
+        merged, added, already, upgraded = st.merge(loaded, desired)
+        if merged != loaded:
             st.write_atomic(settings_path, merged)  # hooks only after the exclusions
-        new_manifest.hooks = [h.to_dict() for h in added + [h for h in already if _owned(h, claude, new_manifest.files)]]
+        new_manifest.hooks = [h.to_dict() for h in added + [h for h in upgraded + already
+                                                             if _owned(h, claude, new_manifest.files)]]
         journal.touch(mf.manifest_path(claude))
         mf.save(claude, new_manifest)
     except BaseException as exc:
@@ -545,12 +571,11 @@ def run(args, input_fn, out) -> int:
     try:
         p = plan_mod.build_plan(REPO, claude, parts, manifest, tokens)
         desired = st.hooks_from_example(example, parts, tokens)
-        keys = {(e.event, e.matcher or "", e.command) for e in desired}
-        stale = [h for h in (manifest.hook_entries() if manifest else []) if (h.event, h.matcher or "", h.command) not in keys]
-        _, added, already = st.merge(st.remove(current, stale), desired)
+        stale = st.stale_entries(manifest.hook_entries() if manifest else [], desired)
+        _, added, already, upgraded = st.merge(st.remove(current, stale), desired)
     except (plan_mod.PlanError, st.SettingsError, mf.ManifestError) as exc:
         raise CheckFailed(str(exc)) from None
-    show_plan(out, claude, parts, p, stale, added, already, excludes, logging_new)
+    show_plan(out, claude, parts, p, stale, added, already, upgraded, excludes, logging_new)
 
     on_conflict = args.on_conflict
     if on_conflict is None:
@@ -560,7 +585,7 @@ def run(args, input_fn, out) -> int:
         else:
             on_conflict = "skip"
     changes = (p.create or p.update or p.remove or (p.conflict and on_conflict == "replace") or stale or added
-               or excludes or manifest is None or set(manifest.parts) != parts)
+               or upgraded or excludes or manifest is None or set(manifest.parts) != parts)
     if not changes:
         out("Nothing to change.")
         return EXIT_OK

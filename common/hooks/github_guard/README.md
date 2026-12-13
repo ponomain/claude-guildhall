@@ -16,8 +16,9 @@ Commands are tokenized (bash, PowerShell and cmd quoting, `$()`/backticks, hered
 - Fail-open if the hook cannot start at all (wrong path): Claude Code then treats it as a non-blocking error unless `onFailure: "block"` is set (needs Claude Code >= 2.1.295).
 
 ## Wiring
-Add PreToolUse entries to `<home>/.claude/settings.json` with matchers `Bash|PowerShell|Monitor`, `Edit|Write|NotebookEdit`, `mcp__.*github.*`, each running:
-`"<python312>/python.exe" -I "<home>/.claude/agent-stack/hooks/github_guard/github_guard.py"` (timeout 10).
+Add PreToolUse entries to `<home>/.claude/settings.json` with matchers `Bash|PowerShell|Monitor`, `Edit|Write|NotebookEdit`, `mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*`, each in exec form (no shell; Claude Code 2.1.139 or later), as in `common/settings.example.json`:
+`{"type": "command", "command": "<python312>/python.exe", "args": ["-I", "<home>/.claude/agent-stack/hooks/github_guard/github_guard.py"], "timeout": 10}`.
+Plain forward-slash paths, no quotes inside the strings. An older one-string `"command"` without `args` runs through a shell and fails where Claude Code uses PowerShell.
 
 ## Tests
 `"<python312>/python.exe" -I -m unittest discover -s "<repo>/common/hooks/github_guard/tests" -v`

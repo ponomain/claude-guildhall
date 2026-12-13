@@ -234,10 +234,32 @@ class InstallTests(CliTestCase):
         self.assertEqual(before, tree(self.claude))
         self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("y", "yes")), self.output())
         self.assertIn("ai-log-response.ps1", json.dumps(st.load(self.settings_path)), "never removed by the installer")
+        exec_legacy = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "C:/x/pwsh.exe",
+                                                      "args": ["-File", "C:/x/ai-log-prompt.ps1"]}]}]}}
+        self.assertEqual(["ai-log-prompt.ps1"], install.legacy_hooks(exec_legacy), "exec form is seen too")
+
+    def test_claude_code_without_hook_args_refuses_hooks(self):
+        before = tree(self.claude)
+        with mock.patch.object(install, "claude_version", lambda: (2, 1, 138)):
+            for parts in ("guard", "logging", "tokens", "jvm,guard"):
+                with self.subTest(parts=parts):
+                    self.assertEqual(1, self.run_main("--yes", "--parts", parts, "--no-exclude"))
+                    answers = Answers("yes", "y", "y", "yes")
+                    self.assertEqual(1, self.run_main("--parts", parts, answers=answers), "interactive too")
+                    self.assertEqual([], answers.asked, "refused before any question")
+                    self.assertEqual(before, tree(self.claude))
+            self.assertIn("2.1.139", self.output())
+            self.lines.clear()
+            self.assertEqual(0, self.run_main("--dry-run", "--parts", "guard"))
+            self.assertIn("2.1.139", self.output())
+            self.assertEqual(before, tree(self.claude))
+            self.assertEqual(0, self.run_main("--yes", "--parts", "jvm"), "no hooks: allowed")
+        with mock.patch.object(install, "claude_version", lambda: (2, 1, 139)):
+            self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
 
     def test_old_claude_code_warns_before_analysts(self):
         before = tree(self.claude)
-        with mock.patch.object(install, "claude_version", lambda: (2, 1, 100)):
+        with mock.patch.object(install, "claude_version", lambda: (2, 1, 200)):
             self.assertEqual(1, self.run_main("--yes", "--parts", "logging", "--no-exclude"))
             self.assertEqual(0, self.run_main("--yes", "--parts", "guard,jvm"), "no analysts: no warning")
         with mock.patch.object(install, "claude_version", lambda: None):
@@ -293,24 +315,114 @@ class CyrillicHomeTests(CliTestCase):
     def test_path_with_space_and_cyrillic_home(self):
         self.assertEqual(0, self.run_main("--yes", "--parts", "logging,guard", "--no-exclude"), self.output())
         data = st.load(self.settings_path)
-        command = data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
-        self.assertIn("Тест User", command)
+        hook = data["hooks"]["UserPromptSubmit"][0]["hooks"][0]
+        self.assertEqual(Path(sys.executable).as_posix(), hook["command"], "exec form: python.exe only")
+        self.assertEqual(["-I", (self.claude / "agent-stack" / "hooks" / "agent_log.py").as_posix(), "prompt"],
+                         hook["args"])
+        self.assertIn("Тест User", hook["args"][1])
         project = self.fake.root / "demo project"
         (project / ".git").mkdir(parents=True)
         payload = {"session_id": "00000000-0000-4000-8000-000000000001", "cwd": str(project),
                    "hook_event_name": "UserPromptSubmit", "prompt": "hello synthetic prompt"}
-        result = subprocess.run(command, shell=True, input=json.dumps(payload).encode("utf-8"),
-                                capture_output=True, cwd=project, timeout=60)
+        result = subprocess.run([hook["command"], *hook["args"]], shell=False,
+                                input=json.dumps(payload).encode("utf-8"), capture_output=True, cwd=project,
+                                timeout=60)
         self.assertEqual(0, result.returncode, result.stderr)
         logs = list((self.claude / "agent-stack" / "ai-log").rglob("*.jsonl"))
         self.assertEqual(1, len(logs), result.stderr)
         self.assertIn("hello synthetic prompt", logs[0].read_text(encoding="utf-8"))
-        guard = data["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        guard = data["hooks"]["PreToolUse"][0]["hooks"][0]
         probe = {"session_id": payload["session_id"], "cwd": str(project), "hook_event_name": "PreToolUse",
-                 "tool_name": "Bash", "tool_input": {"command": "git status"}}
-        result = subprocess.run(guard, shell=True, input=json.dumps(probe).encode("utf-8"),
-                                capture_output=True, cwd=project, timeout=60)
+                 "tool_name": "Bash", "tool_input": {"command": "git push"}}
+        result = subprocess.run([guard["command"], *guard["args"]], shell=False,
+                                input=json.dumps(probe).encode("utf-8"), capture_output=True, cwd=project, timeout=60)
         self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("ask", json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"],
+                         "the guard really ran")
+
+
+class UpgradeFromShellFormTests(CliTestCase):
+    """settings.json and manifest as the shell-form installer (or the old manual docs) left them."""
+
+    home_name = "Тест User"
+
+    def to_shell_form(self, data: dict) -> dict:
+        for groups in data["hooks"].values():
+            for group in groups:
+                for hook in group["hooks"]:
+                    if "args" in hook:
+                        script, *rest = hook.pop("args")[1:]
+                        hook["command"] = " ".join([f'"{hook["command"]}"', "-I", f'"{script}"', *rest])
+        return data
+
+    def old_install(self, parts: str) -> dict:
+        """A fresh install rewritten into the shell-form state; returns the settings before the install."""
+        self.write_settings(FOREIGN)
+        original = st.load(self.settings_path)
+        self.assertEqual(0, self.run_main("--yes", "--parts", parts, "--no-exclude"), self.output())
+        self.write_settings(self.to_shell_form(st.load(self.settings_path)))
+        path = self.claude / "agent-stack" / "install-manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        for record in manifest["hooks"]:
+            script, *rest = record.pop("args")[1:]
+            record["command"] = " ".join([f'"{record["command"]}"', "-I", f'"{script}"', *rest])
+        path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        self.lines.clear()
+        return original
+
+    def our_hooks(self):
+        data = st.load(self.settings_path)
+        return [h for groups in data.get("hooks", {}).values() for g in groups for h in g["hooks"]
+                if "agent-stack/hooks/" in json.dumps(h, ensure_ascii=False)]
+
+    def test_rerun_replaces_shell_form(self):
+        original = self.old_install(ALL)
+        self.assertTrue(all("args" not in h for h in self.our_hooks()))
+        self.assertEqual(0, self.run_main("--dry-run", "--parts", ALL), self.output())
+        self.assertIn("exec form", self.output())
+        self.assertEqual(0, self.run_main("--yes", "--no-exclude"), self.output())
+        ours = self.our_hooks()
+        self.assertEqual(8, len(ours), "replaced, not duplicated")
+        self.assertTrue(all(h["command"] == Path(sys.executable).as_posix() and h["args"][0] == "-I" for h in ours))
+        data = st.load(self.settings_path)
+        self.assertEqual(FOREIGN["hooks"]["UserPromptSubmit"][0], data["hooks"]["UserPromptSubmit"][0])
+        manifest = json.loads((self.claude / "agent-stack" / "install-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(8, len(manifest["hooks"]))
+        self.assertTrue(all(isinstance(r["args"], list) for r in manifest["hooks"]))
+        self.lines.clear()
+        self.assertEqual(0, self.run_main("--yes", "--no-exclude"))
+        self.assertIn("Nothing to change", self.output())
+        self.assertEqual(0, self.run_main("--uninstall", "--yes"), self.output())
+        self.assertEqual(original, st.load(self.settings_path))
+
+    def test_uninstall_old_manifest_removes_both_forms(self):
+        for form in ("shell", "exec"):
+            with self.subTest(form=form):
+                original = self.old_install("logging,guard")
+                if form == "exec":  # the user followed the new manual docs, the manifest is still old
+                    self.assertEqual(0, self.run_main("--yes", "--no-exclude"))
+                    path = self.claude / "agent-stack" / "install-manifest.json"
+                    manifest = json.loads(path.read_text(encoding="utf-8"))
+                    for record in manifest["hooks"]:
+                        script, *rest = record.pop("args")[1:]
+                        record["command"] = " ".join([f'"{record["command"]}"', "-I", f'"{script}"', *rest])
+                    path.write_text(json.dumps(manifest), encoding="utf-8")
+                    self.assertTrue(all("args" in h for h in self.our_hooks()))
+                self.assertEqual(0, self.run_main("--uninstall", "--yes"), self.output())
+                self.assertEqual([], self.our_hooks())
+                self.assertEqual(original, st.load(self.settings_path))
+
+    def test_manual_shell_form_install_replaced(self):
+        tokens = install.make_tokens(self.claude)
+        example = json.loads((self.repo / "common" / "settings.example.json").read_text(encoding="utf-8"))
+        manual = st.hooks_from_example(example, {"guard"}, dict(tokens, **{"<PY>": "D:/py/python.exe"}))
+        self.write_settings(self.to_shell_form(st.merge(FOREIGN, manual)[0]))
+        self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
+        ours = self.our_hooks()
+        self.assertEqual(4, len(ours))
+        self.assertTrue(all(h["command"] == Path(sys.executable).as_posix() for h in ours))
+        self.assertEqual(0, self.run_main("--uninstall", "--yes"), self.output())
+        self.assertEqual(FOREIGN, st.load(self.settings_path))
 
 
 class GuardOnlyInstallTests(CliTestCase):
@@ -318,9 +430,9 @@ class GuardOnlyInstallTests(CliTestCase):
 
     home_name = "Тест User"
 
-    def run_hook(self, command, payload, cwd):
-        result = subprocess.run(command, shell=True, input=json.dumps(payload).encode("utf-8"),
-                                capture_output=True, cwd=cwd, timeout=60)
+    def run_hook(self, hook, payload, cwd):
+        result = subprocess.run([hook["command"], *hook["args"]], shell=False,
+                                input=json.dumps(payload).encode("utf-8"), capture_output=True, cwd=cwd, timeout=60)
         self.assertEqual((0, b""), (result.returncode, result.stderr))
         return json.loads(result.stdout) if result.stdout.strip() else None
 
@@ -334,8 +446,8 @@ class GuardOnlyInstallTests(CliTestCase):
         groups = st.load(self.settings_path)["hooks"]["PermissionRequest"]
         self.assertEqual(1, len(groups))
         self.assertEqual("Bash|PowerShell|Monitor", groups[0]["matcher"])
-        command = groups[0]["hooks"][0]["command"]
-        self.assertIn(installed.as_posix(), command)
+        command = groups[0]["hooks"][0]
+        self.assertEqual(["-I", installed.as_posix()], command["args"])
         project = self.fake.root / "demo project"
         project.mkdir()
         probe = {"session_id": "00000000-0000-4000-8000-000000000002", "cwd": str(project),

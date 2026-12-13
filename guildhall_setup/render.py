@@ -5,8 +5,9 @@
 - A block `<!-- part:X -->` ... `<!-- /part -->` (each marker on its own line) is kept, without its
   marker lines, when part X is selected, and removed whole otherwise. Nesting, unknown part names and
   unbalanced markers raise RenderError, so a broken template never installs half-rendered.
-- Token values end up inside single-quoted shell words and double-quoted JSON strings, so a value
-  with a quote, backtick, `$`, `%`, or a control character is refused (UnsafePathError).
+- Token values end up inside single-quoted shell words of the commands and the agents' YAML, so a
+  value with a quote, backtick, `$`, `%`, or a control character is refused (UnsafePathError).
+  settings.json hooks do not go through here: they are exec form (settings.hooks_from_example).
 """
 from __future__ import annotations
 

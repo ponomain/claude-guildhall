@@ -21,6 +21,8 @@ REQUIRES = {"tokens": {"logging"}}
 DEFAULTS = {"jvm": None, "local-ai": None, "logging": True, "guard": True, "tokens": False}
 # Parts whose agents rely on a frontmatter hook barrier (retro-analyst, token-analyst).
 ANALYST_PARTS = {"logging", "tokens"}
+# Parts that add hooks to settings.json (same values as settings.SCRIPT_PARTS).
+HOOK_PARTS = {"logging", "guard", "tokens"}
 
 HOOKS = "agent-stack/hooks"
 _SUPPORT = ("agent_stack_common.py", "agent_stack_cli.py", "state_tool.py")

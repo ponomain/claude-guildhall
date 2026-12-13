@@ -1,12 +1,13 @@
 {
-  "_comment": "EXAMPLE to MERGE into your user-level settings.json (<CLAUDE_HOME>/settings.json), not to replace it. Keep every hook you already have: add the entries below to the existing arrays under the same event names. Replace <PY> with the full path to python.exe and <HOOKS_DIR> with <CLAUDE_HOME>/agent-stack/hooks, both with forward slashes (e.g. C:/Users/you/.claude/agent-stack/hooks). Do not copy the _comment key. The PreCompact and SessionEnd entries are for token accounting only: merge them after copying usage_report.py into <HOOKS_DIR> (install step 14), otherwise leave them out; remove any project-level copy of the same hook. See docs/install-common.md.",
+  "_comment": "EXAMPLE to MERGE into your user-level settings.json (<CLAUDE_HOME>/settings.json), not to replace it. Keep every hook you already have: add the entries below to the existing arrays under the same event names. Replace <PY> with the full path to python.exe and <HOOKS_DIR> with <CLAUDE_HOME>/agent-stack/hooks, both with forward slashes (e.g. C:/Users/you/.claude/agent-stack/hooks), as plain text with no added quotes: each entry is exec form (command = python.exe, args = one argument per element, no shell; needs Claude Code 2.1.139 or later). Do not copy the _comment key. The PreCompact and SessionEnd entries are for token accounting only: merge them after copying usage_report.py into <HOOKS_DIR> (install step 14), otherwise leave them out; remove any project-level copy of the same hook. See docs/install-common.md.",
   "hooks": {
     "UserPromptSubmit": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PY>\" -I \"<HOOKS_DIR>/agent_log.py\" prompt",
+            "command": "<PY>",
+            "args": ["-I", "<HOOKS_DIR>/agent_log.py", "prompt"],
             "timeout": 10
           }
         ]
@@ -17,7 +18,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PY>\" -I \"<HOOKS_DIR>/agent_log.py\" subagent-stop",
+            "command": "<PY>",
+            "args": ["-I", "<HOOKS_DIR>/agent_log.py", "subagent-stop"],
             "timeout": 10
           }
         ]
@@ -29,7 +31,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PY>\" -I \"<HOOKS_DIR>/github_guard/github_guard.py\"",
+            "command": "<PY>",
+            "args": ["-I", "<HOOKS_DIR>/github_guard/github_guard.py"],
             "timeout": 10
           }
         ]
@@ -39,7 +42,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PY>\" -I \"<HOOKS_DIR>/github_guard/github_guard.py\"",
+            "command": "<PY>",
+            "args": ["-I", "<HOOKS_DIR>/github_guard/github_guard.py"],
             "timeout": 10
           }
         ]
@@ -49,7 +53,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PY>\" -I \"<HOOKS_DIR>/github_guard/github_guard.py\"",
+            "command": "<PY>",
+            "args": ["-I", "<HOOKS_DIR>/github_guard/github_guard.py"],
             "timeout": 10
           }
         ]
@@ -61,7 +66,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PY>\" -I \"<HOOKS_DIR>/explain_guard.py\"",
+            "command": "<PY>",
+            "args": ["-I", "<HOOKS_DIR>/explain_guard.py"],
             "timeout": 10
           }
         ]
@@ -72,7 +78,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PY>\" -I \"<HOOKS_DIR>/usage_report.py\" --hook",
+            "command": "<PY>",
+            "args": ["-I", "<HOOKS_DIR>/usage_report.py", "--hook"],
             "timeout": 40
           }
         ]
@@ -83,7 +90,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"<PY>\" -I \"<HOOKS_DIR>/usage_report.py\" --hook",
+            "command": "<PY>",
+            "args": ["-I", "<HOOKS_DIR>/usage_report.py", "--hook"],
             "timeout": 40
           }
         ]

@@ -53,7 +53,7 @@ class PartsTests(unittest.TestCase):
                           "commands/guildhall.md"], dests)
         example = json.loads((REPO / "common" / "settings.example.json").read_text(encoding="utf-8"))
         entries = hooks_from_example(example, {"guard"}, tokens_for(Path("C:/x/.claude")))
-        scripts = {e.command.rsplit("/", 1)[-1].rstrip('"') for e in entries}
+        scripts = {e.args[1].rsplit("/", 1)[-1] for e in entries}
         self.assertEqual({"explain_guard.py", "github_guard.py"}, scripts,
                          "every hook script of the guard part is installed by it")
 

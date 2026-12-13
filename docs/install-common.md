@@ -6,7 +6,7 @@ This is the manual path. `install.py` in the repository root automates most of i
 
 Placeholders: `<CLAUDE_HOME>` = your user-level `.claude` folder (`$env:USERPROFILE\.claude`); `<STACK_DIR>` = the downloaded repository folder; `<PY>` = full path to a Python 3.12 `python.exe`; `<HOOKS_DIR>` = `<CLAUDE_HOME>/agent-stack/hooks`; `<DELEGATION>` = `<CLAUDE_HOME>/agent-stack/DELEGATION.md` (the launch rules, copied into the data folder `<DATA_DIR>` in Step 6).
 
-**Forward slashes everywhere you substitute `<PY>`, `<HOOKS_DIR>` or `<DELEGATION>`** (installed commands, agent, `settings.json`), e.g. `C:/Users/you/AppData/Local/Programs/Python/Python312/python.exe` and `C:/Users/you/.claude/agent-stack/hooks`. No quotes inside the values and no `'` in the paths. Backslashes break in Git Bash and in YAML double-quoted strings. Spaces are fine: the files wrap the tokens in single quotes. When you run a tool by hand:
+**Forward slashes everywhere you substitute `<PY>`, `<HOOKS_DIR>` or `<DELEGATION>`** (installed commands, agent, `settings.json`), e.g. `C:/Users/you/AppData/Local/Programs/Python/Python312/python.exe` and `C:/Users/you/.claude/agent-stack/hooks`. No quotes inside the values and no `'` in the paths. Backslashes break in Git Bash and in YAML double-quoted strings. Spaces are fine: the commands and the agent wrap the tokens in single quotes, and the `settings.json` hooks pass each path as its own `args` element (exec form, Step 8). When you run a tool by hand:
 
 - Git Bash: `'C:/path/to/python.exe' -I 'C:/Users/you/.claude/agent-stack/hooks/agent_stack_cli.py' status`
 - PowerShell: `& 'C:/path/to/python.exe' -I 'C:/Users/you/.claude/agent-stack/hooks/agent_stack_cli.py' status`
@@ -143,7 +143,11 @@ First put your real forward-slash paths, without inner quotes, into `$PY`, `$HD`
 
 ## 8. Merge the hooks into `settings.json`
 
-Open `<STACK_DIR>\common\settings.example.json` and your `<CLAUDE_HOME>\settings.json` in an editor. Do **not** replace your file. Add the example entries to the existing array of each event (`UserPromptSubmit`, `SubagentStop`, `PreToolUse`, `PermissionRequest`; create an array that is missing), keeping every hook you already have. Leave out the `PreCompact` and `SessionEnd` entries unless you install token accounting (Step 14): without `usage_report.py` in `<HOOKS_DIR>` they fail on every compaction and session end. Skip the `_comment` key. Replace `<PY>` and `<HOOKS_DIR>` with real forward-slash paths (no doubling needed); keep the `\"` quotes around them. Check the result is valid JSON. Start a new session afterwards.
+Needs Claude Code 2.1.139 or later (`claude --version`): the entries are in exec form, with `command` = the path to `python.exe` and `args` = a list with one argument per element. Claude Code starts them directly, without a shell, so they work whether or not Git Bash is installed. Older versions ignore `args` and would start Python without the script, so none of these hooks would run.
+
+Open `<STACK_DIR>\common\settings.example.json` and your `<CLAUDE_HOME>\settings.json` in an editor. Do **not** replace your file. Add the example entries to the existing array of each event (`UserPromptSubmit`, `SubagentStop`, `PreToolUse`, `PermissionRequest`; create an array that is missing), keeping every hook you already have. Leave out the `PreCompact` and `SessionEnd` entries unless you install token accounting (Step 14): without `usage_report.py` in `<HOOKS_DIR>` they fail on every compaction and session end. Skip the `_comment` key. Replace `<PY>` and `<HOOKS_DIR>` with real forward-slash paths as plain text (no doubling needed): add no quotes inside the strings, spaces need none. Check the result is valid JSON. Start a new session afterwards.
+
+If your `settings.json` already has entries for these scripts in the older one-string form (`"command": "\"<PY>\" -I \"<HOOKS_DIR>/agent_log.py\" prompt"`, without `args`), replace each one with its exec-form entry from the example instead of adding a second one: the older form runs through a shell and fails where Claude Code uses PowerShell. `install.py` makes this replacement itself.
 
 Effects of the guard (`github_guard`):
 
@@ -153,7 +157,7 @@ Effects of the guard (`github_guard`):
 The `PermissionRequest` entry of the command-explanation hook, inside `hooks`:
 
 ```json
-"PermissionRequest": [{"matcher": "Bash|PowerShell|Monitor", "hooks": [{"type": "command", "command": "\"<PY>\" -I \"<HOOKS_DIR>/explain_guard.py\"", "timeout": 10}]}]
+"PermissionRequest": [{"matcher": "Bash|PowerShell|Monitor", "hooks": [{"type": "command", "command": "<PY>", "args": ["-I", "<HOOKS_DIR>/explain_guard.py"], "timeout": 10}]}]
 ```
 
 Effect: when a subagent's call is about to show you a permission prompt and its `description` is not `what it does | why the task needs it` (at least 10 characters on each side), the call is refused so the agent can add it. After 2 refusals of the same subagent you get the prompt with a notice. It never approves anything and ignores the main session. Turn it off with the environment variable `AGENT_STACK_EXPLAIN=off`. Details and [VERIFY] items: `docs\hook-schema.md`, section 5.
@@ -245,7 +249,7 @@ Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`:
 
 ## 12. Rollback
 
-1. Remove the merged entries from `<CLAUDE_HOME>\settings.json`, or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
+1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
 2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `retro-review.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 6 hook files, `explain_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
 3. If you did Step 9, delete the pasted block from your `CLAUDE.md`. If you did Step 14, also follow its "Remove" part.
 4. Optionally delete the data or the whole `<CLAUDE_HOME>\agent-stack` folder (not recoverable).
@@ -357,4 +361,4 @@ Manual runs: `usage_report.py <session-id>` (one session), `--all` (recomputes e
 - Known limit, **excluding later does not erase**: reports and digests written before a folder was excluded stay on disk unchanged (`advice\digest.md` until the next `/token-review` overwrites it). Index rows, `state\`, `summary.md`, the totals kept in `advice\state.json` and earlier analyst reports keep that data too. Delete them by hand (14.7).
 - [VERIFY] `SessionEnd` hooks share a budget of about 1.5 s (see `docs\hook-schema.md`); a long transcript may not finish. Writes are atomic, so the old row stays; `usage_report.py <session-id>` or the next `PreCompact` of that session restores it.
 - Known limit: if the computer sleeps for more than 60 s while a report is being written, two writers can overlap and one `index.csv` row or a compaction mark can be lost. The next hook or `usage_report.py --all` restores the row, not the mark (marks are counted only when the transcript has no compaction record).
-- The `token-analyst` and `retro-analyst` barriers need Claude Code 2.1.295 or later for the hook option `onFailure: block`. On older versions the hooks still run, but if one fails to start, the call goes through. The exec-form `args` of those hooks is supported by the current Claude Code docs.
+- The `token-analyst` and `retro-analyst` barriers need Claude Code 2.1.295 or later for the hook option `onFailure: block`. On older versions the hooks still run, but if one fails to start, the call goes through. Their exec-form `args`, like every `settings.json` hook of this stack, needs 2.1.139 or later.

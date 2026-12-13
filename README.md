@@ -26,7 +26,8 @@ Claude Code agents, skills, slash commands, hooks and token accounting that you 
 ## Requirements
 
 - Windows. The guides use PowerShell.
-- Claude Code. `/retro-review` and `/token-review` need **2.1.295 or later**: their agents rely on the hook option `onFailure: block` to limit what they can read. On older versions a read goes through if that hook fails to start. No other minimum version is documented.
+- Claude Code **2.1.139 or later** for the hooks (`logging`, `guard`, `tokens`): they use the exec form (`command` + `args`), which Claude Code starts without a shell, so they work without Git Bash. `/retro-review` and `/token-review` need **2.1.295 or later**: their agents rely on the hook option `onFailure: block` to limit what they can read. On older versions a read goes through if that hook fails to start.
+- Git for Windows (Git Bash) for the slash commands: `/jvm`, `/local-ai`, `/privacy`, `/retro-review` and `/token-review` run their scripts with the Bash tool. They were not tried without it.
 - Python 3.12 for the hooks, token accounting, tests and checkers. The scripts use the standard library only. The installer accepts 3.12 or newer and connects the hooks to the interpreter that runs it, so it refuses a virtual environment. The manual guides ask you for the full path to `python.exe`.
 - For the one-line install: Git and the `py` launcher.
 - Plugins are optional: [docs/plugins.md](docs/plugins.md). Two external skills mentioned by `local-ai\` files are not shipped here.
@@ -63,6 +64,8 @@ py claude-guildhall\install.py --uninstall
 
 - A same-named file that the installer did not write, or that you edited after install, is kept unless you choose to replace it; a replaced file is first copied to `agent-stack\backup\`.
 - It warns about older prompt-capture hooks (it does not remove them) and, for `logging` or `tokens`, about a Claude Code version below 2.1.295 or one it cannot determine. With `--yes`, older hooks or an older version stop the install (exit 1).
+- With `logging`, `guard` or `tokens` and Claude Code below 2.1.139, it stops (exit 1), also without `--yes`: those versions cannot run the hooks. Update Claude Code first.
+- Hook entries of an earlier install, or of the manual guide, in the older one-string (shell) form are switched to exec form in place, not added a second time; `--uninstall` removes both forms.
 - Without questions: `--yes --parts logging,guard --no-exclude`. With `logging`, `--yes` needs `--no-exclude` or `--exclude PATH` (repeatable). On a first run without `--parts` it installs `logging` and `guard`. `--on-conflict replace` replaces the kept files.
 - Exit codes: 0 done, 1 a check failed or an error, 2 bad arguments, 3 cancelled.
 
@@ -136,7 +139,7 @@ The checker takes an optional `--private DIR` (or the variable `AGENT_STACK_PRIV
 - Local-AI agents: three [dry runs](docs/dry-runs/p3.md) passed. A general-purpose agent followed the definition files (the agents were not installed), one throwaway project per scenario, no GPU, no network.
 - The repository holds no record of such runs for the JVM agents.
 - The installer and the command-explanation hook have unit tests (`guildhall_setup\tests`, `common\hooks\tests\test_explain_guard.py`). Parts of the hook's behaviour inside Claude Code are not checked live: see the [VERIFY] items in [docs/hook-schema.md](docs/hook-schema.md), section 5.
-- Hook behaviour was observed on Claude Code 2.1.263. That is not the minimum version: `onFailure: block` needs the documented 2.1.295 (see Requirements). The documentation pages were partly read as summaries. Newer versions can change the behaviour; after each Claude Code update, check that `/retro-review` and `/token-review` still report `Barrier: ok`.
+- Hook behaviour was observed on Claude Code 2.1.263. That is not the minimum version: `onFailure: block` needs the documented 2.1.295 (see Requirements). The exec form of the `settings.json` hooks follows the hooks documentation and the changelog (2.1.139); the tests start the hook scripts as an argument list without a shell, not through Claude Code itself. The documentation pages were partly read as summaries. Newer versions can change the behaviour; after each Claude Code update, check that `/retro-review` and `/token-review` still report `Barrier: ok`.
 
 ## Credits
 

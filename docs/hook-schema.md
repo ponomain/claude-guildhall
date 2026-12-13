@@ -26,6 +26,18 @@ permission_mode, agent_id and agent_type (only inside a subagent or with
 - Exit codes: 0 success; 2 blocking error on events that allow blocking;
   any other code = non-blocking error (action proceeds).
   `onFailure: "block"` exists from v2.1.295+.
+- Command forms. Shell form: `command` is one string run through a shell
+  (Git Bash if present, else PowerShell on Windows; PowerShell rejects
+  `"<python>" -I "<script>"`, so such a hook fails there). Exec form: used
+  when `args` is present; `command` is resolved as an executable and spawned
+  directly, no shell, each `args` element is one argument as written; on
+  Windows `command` must be a real `.exe`. `args` exists from v2.1.139+;
+  older versions ignore it and run `command` alone.
+- Every hook of this stack is exec form: `"command": "<PY>"`, `"args":
+  ["-I", "<HOOKS_DIR>/<script>.py", ...]` in `settings.json`, and the same
+  shape in the analysts' frontmatter. Tokens are replaced as plain text, no
+  quotes inside elements. The installer refuses to connect hooks on Claude
+  Code below 2.1.139 and replaces its own older shell-form entries in place.
 - Agent frontmatter hooks (`hooks:` in .claude/agents/*.md): supported events
   PreToolUse, PostToolUse, Stop (converted to SubagentStop). Project-agent
   hooks are skipped until the folder is trusted. Plugin subagents ignore

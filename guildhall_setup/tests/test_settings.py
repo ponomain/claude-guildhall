@@ -4,6 +4,9 @@ Run: <PY> -I -B -m unittest discover -s <REPO>\\guildhall_setup\\tests -t <REPO>
 """
 import copy
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -37,6 +40,23 @@ def foreign_settings() -> dict:
     }
 
 
+def shell_form(entries: list[HookEntry], py: str = PY) -> dict:
+    """settings.json as the shell-form installer or the old manual docs wrote it: `"<PY>" -I "<script>" args`."""
+    hooks: dict = {}
+    for e in entries:
+        script, *rest = e.args[1:]
+        command = " ".join([f'"{py}"', "-I", f'"{script}"', *rest])
+        hook = {"type": "command", "command": command, "timeout": e.timeout}
+        group = {"hooks": [hook]} if e.matcher is None else {"matcher": e.matcher, "hooks": [hook]}
+        hooks.setdefault(e.event, []).append(group)
+    return {"hooks": hooks}
+
+
+def our_hooks(data: dict) -> list[dict]:
+    return [h for groups in data.get("hooks", {}).values() for g in groups for h in g.get("hooks", [])
+            if "agent-stack/hooks/" in json.dumps(h)]
+
+
 class HooksFromExampleTests(unittest.TestCase):
     def test_parts_map_to_scripts(self):
         entries = settings.hooks_from_example(example(), ALL_PARTS, TOKENS)
@@ -49,12 +69,29 @@ class HooksFromExampleTests(unittest.TestCase):
         explain = [e for e in by_part["guard"] if e.event == "PermissionRequest"]
         self.assertEqual(1, len(explain))
         self.assertEqual("Bash|PowerShell|Monitor", explain[0].matcher)
-        self.assertEqual(f'"{PY}" -I "{HD}/explain_guard.py"', explain[0].command)
+        self.assertEqual(PY, explain[0].command)
+        self.assertEqual(("-I", f"{HD}/explain_guard.py"), explain[0].args)
         self.assertEqual({"PreCompact", "SessionEnd"}, {e.event for e in by_part["tokens"]})
         for e in entries:
-            self.assertNotIn("<PY>", e.command)
-            self.assertNotIn("<HOOKS_DIR>", e.command)
-            self.assertIn(f'"{PY}"', e.command)
+            self.assertEqual(PY, e.command, "exec form: command is the python.exe path only")
+            self.assertIsInstance(e.args, tuple)
+            for word in (e.command, *e.args):
+                self.assertNotIn("<PY>", word)
+                self.assertNotIn("<HOOKS_DIR>", word)
+                self.assertNotIn('"', word, "no quotes inside exec-form elements")
+                self.assertNotIn("'", word)
+
+    def test_hook_parts_match_script_parts(self):
+        from guildhall_setup import parts
+        self.assertEqual(parts.HOOK_PARTS, set(settings.SCRIPT_PARTS.values()))
+
+    def test_example_is_exec_form_only(self):
+        for groups in example()["hooks"].values():
+            for group in groups:
+                for hook in group["hooks"]:
+                    self.assertEqual("<PY>", hook["command"])
+                    self.assertEqual("-I", hook["args"][0])
+                    self.assertTrue(hook["args"][1].startswith("<HOOKS_DIR>/"))
 
     def test_unselected_parts_left_out(self):
         entries = settings.hooks_from_example(example(), {"jvm"}, TOKENS)
@@ -63,9 +100,83 @@ class HooksFromExampleTests(unittest.TestCase):
         self.assertEqual({"guard"}, {e.part for e in entries})
 
     def test_unknown_script_raises(self):
-        ex = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": '"<PY>" -I "<HOOKS_DIR>/x.py"'}]}]}}
+        ex = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "<PY>", "args": ["-I", "<HOOKS_DIR>/x.py"]}]}]}}
         with self.assertRaises(SettingsError):
             settings.hooks_from_example(ex, ALL_PARTS, TOKENS)
+
+    def test_shell_form_example_refused(self):
+        for hook in ({"type": "command", "command": '"<PY>" -I "<HOOKS_DIR>/agent_log.py" prompt'},
+                     {"type": "command", "command": "<PY>", "args": "-I <HOOKS_DIR>/agent_log.py"},
+                     {"type": "command", "command": "<PY>", "args": ["-I", 3]}):
+            ex = {"hooks": {"Stop": [{"hooks": [hook]}]}}
+            with self.subTest(hook=hook), self.assertRaises(SettingsError):
+                settings.hooks_from_example(ex, ALL_PARTS, TOKENS)
+
+    def test_awkward_paths_substituted_as_plain_strings(self):
+        for hd in ("C:/Users/demo's Тест/.claude/agent-stack/hooks", "D:/a b/c'd/Пример"):
+            tokens = {"<PY>": "C:/Program Files/Py'thon Тест/python.exe", "<HOOKS_DIR>": hd}
+            with self.subTest(hd=hd):
+                entries = settings.hooks_from_example(example(), {"logging"}, tokens)
+                prompt = [e for e in entries if e.event == "UserPromptSubmit"][0]
+                self.assertEqual(tokens["<PY>"], prompt.command)
+                self.assertEqual(("-I", f"{hd}/agent_log.py", "prompt"), prompt.args)
+
+    def test_control_character_in_path_refused(self):
+        with self.assertRaises(SettingsError):
+            settings.hooks_from_example(example(), {"guard"}, {"<PY>": "C:/py\n/python.exe", "<HOOKS_DIR>": HD})
+
+
+class HookEntryRecordTests(unittest.TestCase):
+    def test_round_trip_exec_form(self):
+        entry = settings.hooks_from_example(example(), {"logging"}, TOKENS)[0]
+        record = json.loads(json.dumps(entry.to_dict()))
+        self.assertIsInstance(record["args"], list)
+        self.assertEqual(entry, HookEntry.from_dict(record))
+
+    def test_old_record_is_shell_form(self):
+        old = {"part": "guard", "event": "PreToolUse", "matcher": "Bash", "timeout": 10,
+               "command": f'"{PY}" -I "{HD}/github_guard/github_guard.py"'}
+        entry = HookEntry.from_dict(old)
+        self.assertIsNone(entry.args)
+        self.assertEqual([PY, "-I", f"{HD}/github_guard/github_guard.py"], entry.words())
+        self.assertNotIn("args", entry.to_dict(), "an old record stays an old record")
+
+    def test_bad_args_refused(self):
+        for bad in ("-I x.py", [1], {"a": 1}):
+            rec = {"part": "guard", "event": "Stop", "matcher": None, "command": PY, "timeout": 10, "args": bad}
+            with self.subTest(bad=bad), self.assertRaises(SettingsError):
+                HookEntry.from_dict(rec)
+
+
+class SpawnTests(unittest.TestCase):
+    """The rendered settings entry runs as an argument list (no shell) from an awkward folder."""
+
+    def test_spawn_hook_from_path_with_apostrophe_space_cyrillic(self):
+        with tempfile.TemporaryDirectory(prefix="guildhall-spawn-") as tmp:
+            root = Path(tmp).resolve()
+            hooks_dir = root / "demo's Тест dir" / ".claude" / "agent-stack" / "hooks"
+            hooks_dir.mkdir(parents=True)
+            shutil.copy2(REPO / "common" / "hooks" / "explain_guard.py", hooks_dir / "explain_guard.py")
+            tokens = {"<PY>": Path(sys.executable).as_posix(), "<HOOKS_DIR>": hooks_dir.as_posix()}
+            entries = settings.hooks_from_example(example(), {"guard"}, tokens)
+            merged, _, _, _ = settings.merge({}, entries)
+            hook = merged["hooks"]["PermissionRequest"][0]["hooks"][0]
+            self.assertEqual(["-I", f"{hooks_dir.as_posix()}/explain_guard.py"], hook["args"])
+            home = root / "home"
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ("AGENT_STACK_DATA", "AGENT_STACK_EXPLAIN", "CLAUDE_CONFIG_DIR")}
+            env.update(USERPROFILE=str(home), HOME=str(home))
+            probe = {"session_id": "00000000-0000-4000-8000-000000000003", "cwd": str(root),
+                     "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+                     "tool_input": {"command": "git status", "description": "status"},
+                     "agent_id": "agent-spawn-0001", "agent_type": "demo-agent"}
+            result = subprocess.run([hook["command"], *hook["args"]], shell=False, env=env, cwd=root,
+                                    input=json.dumps(probe).encode("utf-8"), capture_output=True, timeout=60)
+            self.assertEqual((0, b""), (result.returncode, result.stderr))
+            out = json.loads(result.stdout)
+            self.assertEqual("deny", out["hookSpecificOutput"]["decision"]["behavior"])
+            counters = list((home / ".claude" / "agent-stack" / "state" / "explain").glob("*.count"))
+            self.assertEqual(1, len(counters), "the script ran with the fake home")
 
 
 class MergeTests(unittest.TestCase):
@@ -75,10 +186,10 @@ class MergeTests(unittest.TestCase):
     def test_merge_keeps_foreign_hooks_and_keys(self):
         original = foreign_settings()
         before = copy.deepcopy(original)
-        merged, added, already = settings.merge(original, self.entries)
+        merged, added, already, upgraded = settings.merge(original, self.entries)
         self.assertEqual(before, original, "input must not be mutated")
         self.assertEqual(len(self.entries), len(added))
-        self.assertEqual([], already)
+        self.assertEqual(([], []), (already, upgraded))
         for key in ("model", "permissions"):
             self.assertEqual(before[key], merged[key])
         self.assertEqual(before["hooks"]["Stop"], merged["hooks"]["Stop"])
@@ -87,36 +198,96 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(3, len(merged["hooks"]["PreToolUse"]))
 
     def test_merge_into_empty(self):
-        merged, added, _ = settings.merge({}, self.entries)
+        merged, added, _, _ = settings.merge({}, self.entries)
         self.assertEqual(len(self.entries), len(added))
         guard = merged["hooks"]["PreToolUse"][0]
         self.assertEqual("Bash|PowerShell|Monitor", guard["matcher"])
-        self.assertEqual("command", guard["hooks"][0]["type"])
+        self.assertEqual({"type": "command", "command": PY, "args": ["-I", f"{HD}/github_guard/github_guard.py"],
+                          "timeout": 10}, guard["hooks"][0])
         self.assertNotIn("matcher", merged["hooks"]["UserPromptSubmit"][0])
 
     def test_merge_twice_adds_nothing(self):
-        once, _, _ = settings.merge(foreign_settings(), self.entries)
-        twice, added, already = settings.merge(once, self.entries)
-        self.assertEqual([], added)
+        once, _, _, _ = settings.merge(foreign_settings(), self.entries)
+        twice, added, already, upgraded = settings.merge(once, self.entries)
+        self.assertEqual(([], []), (added, upgraded))
         self.assertEqual(len(self.entries), len(already))
         self.assertEqual(once, twice)
 
     def test_same_script_other_python_not_duplicated(self):
         other = {"<PY>": "D:/py/python.exe", "<HOOKS_DIR>": HD.replace("/", "\\")}
         manual = settings.hooks_from_example(example(), {"logging"}, other)
-        start, _, _ = settings.merge({}, manual)
-        merged, added, already = settings.merge(start, [e for e in self.entries if e.part == "logging"])
+        start, _, _, _ = settings.merge({}, manual)
+        merged, added, already, _ = settings.merge(start, [e for e in self.entries if e.part == "logging"])
         self.assertEqual([], added)
         self.assertEqual(2, len(already))
-        self.assertTrue(all("D:/py/python.exe" in e.command for e in already),
+        self.assertTrue(all(e.command == "D:/py/python.exe" for e in already),
                         "already-connected entries carry the command found in the file")
         self.assertEqual(start, merged)
 
     def test_other_args_or_matcher_is_not_same(self):
-        start, _, _ = settings.merge({}, [e for e in self.entries if e.event == "UserPromptSubmit"])
+        start, _, _, _ = settings.merge({}, [e for e in self.entries if e.event == "UserPromptSubmit"])
         stop = [e for e in self.entries if e.event == "SubagentStop"]
-        _, added, _ = settings.merge(start, stop)
+        _, added, _, _ = settings.merge(start, stop)
         self.assertEqual(1, len(added))
+
+
+class UpgradeTests(unittest.TestCase):
+    """settings.json holding our shell-form entries (old installer or old manual docs)."""
+
+    def setUp(self):
+        self.entries = settings.hooks_from_example(example(), ALL_PARTS, TOKENS)
+
+    def test_shell_form_replaced_in_place_not_duplicated(self):
+        start = shell_form(self.entries)
+        start["hooks"]["UserPromptSubmit"].insert(0, foreign_settings()["hooks"]["UserPromptSubmit"][0])
+        start["hooks"]["Stop"] = foreign_settings()["hooks"]["Stop"]
+        start["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 25
+        start["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] = "block"
+        merged, added, already, upgraded = settings.merge(start, self.entries)
+        self.assertEqual(([], []), (added, already))
+        self.assertEqual(len(self.entries), len(upgraded))
+        ours = our_hooks(merged)
+        self.assertEqual(len(self.entries), len(ours), "replaced, not duplicated")
+        for hook in ours:
+            self.assertEqual(PY, hook["command"])
+            self.assertIsInstance(hook["args"], list)
+        guard = merged["hooks"]["PreToolUse"][0]
+        self.assertEqual("Bash|PowerShell|Monitor", guard["matcher"], "matcher kept")
+        self.assertEqual(25, guard["hooks"][0]["timeout"], "user timeout kept")
+        self.assertEqual("block", guard["hooks"][0]["onFailure"], "other options kept")
+        self.assertEqual(25, [u for u in upgraded if u.matcher == "Bash|PowerShell|Monitor"][0].timeout)
+        self.assertEqual(foreign_settings()["hooks"]["UserPromptSubmit"][0], merged["hooks"]["UserPromptSubmit"][0])
+        self.assertEqual(foreign_settings()["hooks"]["Stop"], merged["hooks"]["Stop"])
+        again, added, already, upgraded = settings.merge(merged, self.entries)
+        self.assertEqual((merged, [], []), (again, added, upgraded))
+        self.assertEqual(len(self.entries), len(already))
+
+    def test_shell_form_with_other_python_gets_installer_python(self):
+        start = shell_form(self.entries, py="D:/old py/python.exe")
+        merged, added, _, upgraded = settings.merge(start, self.entries)
+        self.assertEqual([], added)
+        self.assertEqual(len(self.entries), len(upgraded))
+        self.assertTrue(all(h["command"] == PY for h in our_hooks(merged)))
+
+    def test_shell_copy_next_to_exec_entry_is_dropped(self):
+        logging = [e for e in self.entries if e.part == "logging"]
+        exec_form, _, _, _ = settings.merge({}, logging)
+        both = copy.deepcopy(exec_form)
+        for event, groups in shell_form(logging)["hooks"].items():
+            both["hooks"][event].extend(groups)
+        merged, added, already, upgraded = settings.merge(both, logging)
+        self.assertEqual(exec_form, merged)
+        self.assertEqual([], added)
+        self.assertEqual(2, len(upgraded) + len(already))
+        self.assertEqual(2, len(upgraded), "the settings changed, so the entries count as upgraded")
+
+    def test_foreign_shell_hook_with_similar_name_untouched(self):
+        foreign = {"hooks": {"UserPromptSubmit": [{"hooks": [
+            {"type": "command", "command": '"D:/py/python.exe" -I "D:/tools/agent_log.py" prompt'}]}]}}
+        merged, added, _, upgraded = settings.merge(foreign, [e for e in self.entries if e.part == "logging"])
+        self.assertEqual([], upgraded)
+        self.assertEqual(2, len(added))
+        self.assertEqual(foreign["hooks"]["UserPromptSubmit"][0], merged["hooks"]["UserPromptSubmit"][0])
 
     def test_bad_shape_refused(self):
         for bad in ({"hooks": []}, {"hooks": {"UserPromptSubmit": {}}},
@@ -128,13 +299,13 @@ class MergeTests(unittest.TestCase):
 class RemoveTests(unittest.TestCase):
     def test_remove_only_listed_entries(self):
         entries = settings.hooks_from_example(example(), {"logging", "guard"}, TOKENS)
-        merged, added, _ = settings.merge(foreign_settings(), entries)
+        merged, added, _, _ = settings.merge(foreign_settings(), entries)
         result = settings.remove(merged, added)
         self.assertEqual(foreign_settings(), result)
 
     def test_remove_drops_empty_event_array(self):
         entries = settings.hooks_from_example(example(), {"guard"}, TOKENS)
-        merged, added, _ = settings.merge({"model": "x"}, entries)
+        merged, added, _, _ = settings.merge({"model": "x"}, entries)
         self.assertIn("PreToolUse", merged["hooks"])
         result = settings.remove(merged, added)
         self.assertNotIn("PreToolUse", result.get("hooks", {}))
@@ -142,7 +313,7 @@ class RemoveTests(unittest.TestCase):
 
     def test_remove_keeps_foreign_hook_in_shared_group(self):
         entries = settings.hooks_from_example(example(), {"logging"}, TOKENS)
-        merged, added, _ = settings.merge({}, entries)
+        merged, added, _, _ = settings.merge({}, entries)
         merged["hooks"]["UserPromptSubmit"][0]["hooks"].append({"type": "command", "command": "mine.exe"})
         result = settings.remove(merged, added)
         self.assertEqual([{"hooks": [{"type": "command", "command": "mine.exe"}]}], result["hooks"]["UserPromptSubmit"])
@@ -150,8 +321,29 @@ class RemoveTests(unittest.TestCase):
     def test_remove_unlisted_other_python_kept(self):
         entries = settings.hooks_from_example(example(), {"logging"}, TOKENS)
         other = settings.hooks_from_example(example(), {"logging"}, {"<PY>": "D:/py/python.exe", "<HOOKS_DIR>": HD})
-        merged, _, _ = settings.merge({}, other)
+        merged, _, _, _ = settings.merge({}, other)
         self.assertEqual(merged, settings.remove(merged, entries))
+        self.assertEqual(shell_form(other, py="D:/py/python.exe"),
+                         settings.remove(shell_form(other, py="D:/py/python.exe"), entries))
+
+    def test_remove_both_forms(self):
+        entries = settings.hooks_from_example(example(), ALL_PARTS, TOKENS)
+        old_records = [HookEntry.from_dict({k: v for k, v in e.to_dict().items() if k != "args"} |
+                                           {"command": f'"{PY}" -I "{e.args[1]}"' + "".join(f" {a}" for a in e.args[2:])})
+                       for e in entries]
+        self.assertTrue(all(r.args is None for r in old_records))
+        exec_settings, _, _, _ = settings.merge(foreign_settings(), entries)
+        shell_settings = shell_form(entries)
+        shell_settings["hooks"]["Stop"] = foreign_settings()["hooks"]["Stop"]
+        mixed = copy.deepcopy(exec_settings)
+        for event, groups in shell_form(entries)["hooks"].items():
+            mixed["hooks"][event].extend(groups)
+        for name, data in (("exec", exec_settings), ("shell", shell_settings), ("mixed", mixed)):
+            for label, listed in (("new manifest", entries), ("old manifest", old_records)):
+                with self.subTest(settings=name, manifest=label):
+                    result = settings.remove(data, listed)
+                    self.assertEqual([], our_hooks(result))
+                    self.assertEqual(foreign_settings()["hooks"]["Stop"], result["hooks"]["Stop"])
 
 
 class FileTests(unittest.TestCase):
