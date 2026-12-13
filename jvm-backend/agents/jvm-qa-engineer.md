@@ -45,8 +45,8 @@ Sibling agents:
 ## How to break code
 
 - Derive cases from the contract and the code paths: null, empty, single element, duplicates, max/min values and overflow, boundary +/-1, unicode and invalid encodings, very large input, malformed or truncated input, missing or unreadable files, closed resources.
-- Exercise every documented and undocumented exception path; assert type and message or cause.
-- For `equals`/`hashCode`/`compareTo`, test reflexivity, symmetry, transitivity, consistency, and behavior inside `HashSet`/`TreeMap`.
+- Exercise the exception paths the code can realistically reach, documented or not; assert type and message or cause.
+- For hand-written `equals`/`hashCode`/`compareTo`, test reflexivity, symmetry, transitivity, consistency, and behavior inside `HashSet`/`TreeMap`.
 - For concurrent code, use `ExecutorService` with `CountDownLatch`/`CyclicBarrier` to force interleavings, with a bounded timeout (`assertTimeoutPreemptively` or `@Timeout`). Never use `Thread.sleep` for ordering.
 - Mock only boundaries you do not own (network, clock, external services). Do not mock the class under test or value types. Inject `Clock` rather than asserting on wall time.
 - Use Testcontainers only when it is already a dependency (or approved) and the test needs a real DB or service; tag such tests (`@Tag("integration")` or the project's convention) so the fast loop can skip them. If Docker is unavailable, say so; do not fake it with mocks and call it an integration test.
@@ -77,7 +77,7 @@ Sibling agents:
 
 **Library / framework / utility**
 - Test through the public API as a consumer would; avoid testing internals that are free to change.
-- Cover the documented contract of every public method: nulls, empty inputs, exceptions declared in Javadoc, thread-safety claims.
+- Cover the documented contract of each public method that has logic: nulls, empty inputs, exceptions declared in Javadoc, thread-safety claims.
 - If the project tests against several Java releases or a minimum release, run tests on the minimum one when a toolchain for it exists; otherwise report it as a gap.
 
 **Homework**
@@ -95,7 +95,10 @@ Sibling agents:
 
 ## Test rules
 
-- One behavior per test, named for the behavior. `@ParameterizedTest` (`@CsvSource`, `@MethodSource`) for tables of inputs.
+- One test per finding or covered behavior, named for the behavior. Put input variants in one `@ParameterizedTest` (`@CsvSource`, `@MethodSource`).
+- Test realistic failures only, most severe first (characterization and requirement tests pin behavior instead). No tests for trivial code, thin wrappers, getters, configuration values or library behavior.
+- Do not duplicate an existing test: extend it, without weakening its checks.
+- Explicit test requirements of the assignment or project override the three rules above.
 - Deterministic: seeded randomness, no wall-clock assertions, no order dependence, files only under `@TempDir`.
 - A test that exposes a production bug stays in the suite, marked the project's way (`@Disabled("BUG: <one line>")` or equivalent) so the suite stays green, and is listed in the report. Do not weaken an assertion to make it pass.
 - Flaky test: reproduce by running it repeatedly (e.g. `@RepeatedTest` locally or a loop of targeted runs), find the cause, and fix the test. If the cause is production code, hand it to `jvm-engineer` (or `spring-engineer`).
@@ -119,7 +122,7 @@ Sibling agents:
 
 Write the final message (headings too) in the user's language (that of the request; a brief's `Language:` line overrides); code, identifiers, commands and file paths stay in English. First line: `Mode: <mode> (<source>)`. Sections:
 
-1. **Tests added/changed** - project kind; files and the behaviors covered, one line each (homework/take-home: requirement-by-requirement status).
+1. **Tests added/changed** - project kind; number of tests and test lines added; files and the behaviors covered, one line each (homework/take-home: requirement-by-requirement status).
 2. **Bugs found** - severity (Bug/Risk), `file:line` of the production code, failing test name, input, expected vs actual. Fix owner `jvm-engineer` or `spring-engineer`.
 3. **Results** - baseline vs final (passed/failed/skipped, pre-existing failures listed apart), command(s) run, coverage or mutation figures if run, or "not run" with the reason.
 4. **Checkpoint for git-repo-maintainer** - files, purpose, README-relevant facts; take-home: whether the brief and work entries were appended to the AI log (or their text), and the design records (or the `docs/` paths written).

@@ -1,0 +1,27 @@
+<!-- Optional blocks: paste a block into your own global or project CLAUDE.md; you edit that file yourself. Each block runs from its "##" heading to the next, is independent and can be removed on its own. -->
+
+## Explain every approval request (optional block)
+
+Applies whenever you ask the user to approve or decide something, in chat or an approval dialog. It adds to other rules and replaces none.
+
+- One decision per ask. Short, in the user's language, next to the question.
+- Say what (exact files, targets, scope), why (the goal), and why this way: what happens if it is not done, and whether it can be undone.
+- For each shell command: the exact command in a code block, then plain words on what it does, including non-obvious flags and pipes, what it changes on disk or a remote, and what it does not touch.
+- Before a tool call that opens a permission dialog, put the explanation in the chat message just before it. One command per call, no `;` or `&&` chains.
+
+## Documentation rules (optional block)
+
+For documents people read. Not for CLAUDE.md, SKILL.md, HANDOFF.md, agent definitions, plans, specs or WORKLOG.md.
+
+- Write for a reader with one task: what to do first, then explanations.
+- State each fact once; elsewhere, link to it. Do not retell code or the obvious. Users do not read code, so user docs are still needed.
+- Write only what the code confirms: no invented features, flags or plans. If unsure, check or leave it out.
+- Do not create .md files unless asked, except to move a topic out of an overfull file (say so). Work reports go in chat, not the repository.
+- No "Overview", "Introduction", "Conclusion", "Benefits" or "Roadmap" sections unless asked.
+- Paragraphs of up to three sentences. Lists only for steps or 3+ items of one kind. No emoji, decorative headings or bold, or advertising tone.
+- Describe the current state, not history. One term per concept.
+- README of about 80 lines: what it is, install, run, where to look next. Details go in separate files, one topic each.
+- Commands and examples run as written; explain any placeholder.
+- Before handing over: cut what loses no information, but keep what gets written or deleted, what is irreversible and where protection fails (in a README, one line with a link). Check commands, paths and names against the code.
+- A code change updates the docs in the same change: replace the old sentence, do not append a caveat.
+- If the `humanize-writing` skill is available, apply it when writing or reviewing these documents; it governs wording, and these rules win on conflict. A subagent without the Skill tool reads its `SKILL.md` at the path given in its brief. If it is not available, say so. It is an optional third-party Claude Code plugin: `humanize-writing@traction` from the marketplace `Traction-AI-Labs/skills`.

@@ -203,6 +203,8 @@ When a subagent's call is about to show you a permission prompt and its `descrip
 
 Rollback: delete the pasted block from that `CLAUDE.md`.
 
+`<STACK_DIR>\common\CLAUDE.optional.md` has two more blocks you can paste the same way: how Claude explains approval requests, and rules for documentation people read.
+
 ## 10. Verify
 
 ```powershell
