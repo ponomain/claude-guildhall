@@ -21,8 +21,9 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 
 | Part | What you get | Default |
 |---|---|---|
-| `jvm` | 11 agents and 6 skills for Java and Kotlin backend work (not Android or Multiplatform), `/jvm`, `/memorize` | you choose |
+| `jvm` | 11 agents and 8 skills for Java and Kotlin backend work (not Android or Multiplatform), `/jvm`, `/memorize` | you choose |
 | `local-ai` | 9 agents and 15 skills for apps that run a model on your own GPU or CPU, `/local-ai`, `/memorize` | you choose |
+| `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai`; no commands or hooks | no |
 | `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review` | yes |
 | `guard` | checks on GitHub writes and destructive commands; subagents must explain their commands | yes |
 | `tokens` | token report per session, `/token-review`; adds `logging` | no |
@@ -31,7 +32,7 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 
 1. Restart Claude Code.
 2. Run `/guildhall` to see your commands and how to turn things off.
-3. Run `/jvm` or `/local-ai` inside a project; before `/clear` or a new session, `/memorize` saves where you stopped.
+3. Run `/jvm` or `/local-ai` inside a project; before `/clear` or a new session, `/memorize` saves where you stopped. The `llm-app` agents have no command: ask for one by name.
 
 The stack's commands name each subagent before launching it and wait for your yes ([launch rules](common/DELEGATION.md)). How the agents work together: [docs/workflows.md](docs/workflows.md).
 
@@ -73,7 +74,7 @@ Answering no to an installed part removes it. Uninstall keeps your logs, reports
 ## More
 
 - Installer details, manual install of hooks and commands: [docs/install-common.md](docs/install-common.md)
-- Manual install of agents and skills, which overwrites same-named files (back up first): [JVM](docs/swap-in.md), [local-AI](docs/swap-in-local-ai.md)
+- Manual install of agents and skills, which overwrites same-named files (back up first): [JVM](docs/swap-in.md), [local-AI and LLM apps](docs/swap-in-local-ai.md)
 - Optional plugins and external skills: [docs/plugins.md](docs/plugins.md)
 - Tests and what has been verified: [docs/development.md](docs/development.md). The tests and checkers do not show that the agents give good results.
 

@@ -67,6 +67,14 @@ class PartsTests(unittest.TestCase):
         self.assertEqual({"explain_guard.py", "github_guard.py"}, scripts,
                          "every hook script of the guard part is installed by it")
 
+    def test_llm_app_installs_its_agents_skills_and_shared_security_skill_only(self):
+        dests = {f.dest for f in parts.files_for(REPO, {"llm-app"})}
+        skills = {d.split("/")[1] for d in dests if d.startswith("skills/")}
+        self.assertEqual({"rag-pgvector", "langgraph-agent", "llm-evals-tracing", "ai-app-security"}, skills)
+        self.assertEqual({"agents/llm-app-engineer.md", "agents/llm-app-reviewer.md"},
+                         {d for d in dests if d.startswith("agents/")})
+        self.assertEqual({"commands/guildhall.md"}, {d for d in dests if not d.startswith(("skills/", "agents/"))})
+
     def test_every_source_file_exists_in_repo(self):
         specs = parts.files_for(REPO, set(parts.PART_NAMES))
         missing = [s.src for s in specs if not s.src.is_file()
@@ -75,8 +83,8 @@ class PartsTests(unittest.TestCase):
         dests = [s.dest for s in specs]
         self.assertEqual(len(dests), len(set(dests)), "no destination twice")
         self.assertIn("commands/guildhall.md", dests)
-        self.assertEqual(11 + 9 + 2, sum(1 for d in dests if d.startswith("agents/")))
-        self.assertEqual(6 + 15, len({d.split("/")[1] for d in dests if d.startswith("skills/")}))
+        self.assertEqual(11 + 9 + 2 + 2, sum(1 for d in dests if d.startswith("agents/")))
+        self.assertEqual(8 + 15 + 3, len({d.split("/")[1] for d in dests if d.startswith("skills/")}))
         for spec in specs:
             self.assertNotIn("tests", Path(spec.dest).parts)
             self.assertNotEqual("README.md", Path(spec.dest).name)

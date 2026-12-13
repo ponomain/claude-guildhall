@@ -82,7 +82,7 @@ Start a new session and run `/agents`. Continue only if all 11 new agents are li
 
 ## Step 3: install the skills
 
-The stack has 6 skills: `adr-hexagonal`, `codebase-onboarding`, `db-migrations`, `inherit-legacy-style`, `kotlin-backend`, `verification-loop`.
+The stack has 8 skills: `adr-hexagonal`, `codebase-onboarding`, `db-migrations`, `inherit-legacy-style`, `kafka-consumers`, `kotlin-backend`, `spring-ai-mcp`, `verification-loop`.
 
 ```powershell
 Get-ChildItem "<STACK_DIR>\jvm-backend\skills" -Directory | ForEach-Object { "$($_.Name): exists=$(Test-Path "<CLAUDE_HOME>\skills\$($_.Name)")" }
@@ -94,7 +94,7 @@ Read-only: prints each skill name and whether a skill folder of that name alread
 Copy-Item -Recurse "<STACK_DIR>\jvm-backend\skills\adr-hexagonal" "<CLAUDE_HOME>\skills\adr-hexagonal"
 ```
 
-Installs one skill folder; touches no other skill; undo by deleting `<CLAUDE_HOME>\skills\adr-hexagonal`. Repeat for each of the 6 names. If the target folder already exists, delete it first, or `Copy-Item` nests the copy inside it.
+Installs one skill folder; touches no other skill; undo by deleting `<CLAUDE_HOME>\skills\adr-hexagonal`. Repeat for each of the 8 names. If the target folder already exists, delete it first, or `Copy-Item` nests the copy inside it.
 
 ## Step 4: verify
 

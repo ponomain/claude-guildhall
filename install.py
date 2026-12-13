@@ -61,8 +61,9 @@ GUARD_SCRIPT = "github_guard.py"
 GUARD_PROBE = {"session_id": "00000000-0000-4000-8000-00000000c0de", "hook_event_name": "PreToolUse",
                "tool_name": "Bash", "tool_input": {"command": "echo guildhall-install-check"}}
 DESCRIPTIONS = {
-    "jvm": "11 JVM agents, 6 skills, COMMERCIAL.md, /jvm, /memorize",
+    "jvm": "11 JVM agents, 8 skills, COMMERCIAL.md, /jvm, /memorize",
     "local-ai": "9 local-AI agents, 15 skills, shared rules, /local-ai, /memorize",
+    "llm-app": "2 Python LLM-app agents, 4 skills (incl. ai-app-security); no command, no hooks",
     "logging": "hooks that log prompts and subagent runs, /privacy, /retro-review, retro-analyst",
     "guard": "github_guard: asks before GitHub writes; explain_guard: subagents explain commands",
     "tokens": "token accounting hooks, /token-review, token-analyst (needs logging)",

@@ -126,6 +126,16 @@ Installs one skill folder; touches no other skill; undo by deleting `<SKILLS_DIR
 
 Two optional external skills that shipped files mention are not shipped here: see [plugins.md](plugins.md). The pack works without them.
 
+### The `llm-app` part
+
+The `llm-app` part is 2 agents (`llm-app-engineer`, `llm-app-reviewer`) in `<STACK_DIR>\llm-app\agents`, 3 skills in `<STACK_DIR>\llm-app\skills`, and `ai-app-security` from this pack. It needs no shared rules file, command or hook. To add it by hand:
+
+1. Run the overwrite check from Step 0 with `<STACK_DIR>\llm-app\agents` in place of `<STACK_DIR>\local-ai\agents`.
+2. Copy the two agents as in Step 2, with `<STACK_DIR>\llm-app\agents\*.md` as the source.
+3. Run the first two commands of this step with `<STACK_DIR>\llm-app\skills`, then copy each skill folder from there and `ai-app-security` the same way.
+
+The agents read their skills from `<CLAUDE_HOME>\skills` only, so install the skills at user level even if the agents are project-level.
+
 ## 6. Step 4: verify
 
 1. Start a new Claude Code session in the scope you chose (any session for user-level, or a session in `<PROJECT>` for project-level).

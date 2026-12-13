@@ -13,7 +13,7 @@ Reply in the user's language with the overview below. Run no tools and launch no
 ## JVM
 - `/jvm [status | <new task>]`: resume Java/Kotlin backend work; shows saved notes and asks what to continue.
 - `/memorize jvm`: save the `/jvm` notes before `/clear` or a new session.
-- Agents: 11 (`jvm-*`, `tutor`, `git-repo-maintainer`) and 6 skills; Android and Kotlin Multiplatform are out of scope.
+- Agents: 11 (`jvm-*`, `tutor`, `git-repo-maintainer`) and 8 skills; Android and Kotlin Multiplatform are out of scope.
 - Records: `/jvm` saved notes per project. Setup doc: `docs\swap-in.md`.
 
 <!-- /part -->
@@ -23,6 +23,13 @@ Reply in the user's language with the overview below. Run no tools and launch no
 - `/memorize local-ai`: save the `/local-ai` notes before `/clear` or a new session.
 - Agents: 9 (`local-ai-app-*`) and 15 skills for apps that run a model on your own GPU or CPU.
 - Records: `/local-ai` saved notes per project. Setup doc: `docs\swap-in-local-ai.md`.
+
+<!-- /part -->
+<!-- part:llm-app -->
+## LLM apps
+- Agents: 2 (`llm-app-engineer`, `llm-app-reviewer`) and 4 skills (`rag-pgvector`, `langgraph-agent`, `llm-evals-tracing`, `ai-app-security`) for Python LLM applications: LangGraph agents, MCP clients, retrieval, evals and tracing.
+- No command of its own: ask for the work in any session. To keep notes across sessions, use `/jvm` and `/memorize jvm` if that part is installed.
+- Records: none of its own.
 
 <!-- /part -->
 <!-- part:logging -->

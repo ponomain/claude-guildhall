@@ -3,7 +3,8 @@
 Usage: check_agents.py <repo_root> [--private DIR]
 Checks <repo_root>/jvm-backend/agents/*.md against <repo_root>/jvm-backend/COMMERCIAL.md
 (if present) and <repo_root>/tools/invariants.json (if present). Also checks
-<repo_root>/jvm-backend/skills/<folder>/SKILL.md (R10, R11, R7) when that directory exists. Prints one finding per
+<repo_root>/jvm-backend/skills/<folder>/SKILL.md (R10, R11, R7) when that directory exists, and runs the
+generic checks over <repo_root>/llm-app skills and agents (check_llm_app; R22 also covers its agents). Prints one finding per
 line as "RULE file: message"; exit code 1 if there is any finding, else 0.
 When <repo_root>/common exists, also runs R17-R24 over it and <repo_root>/docs (commands, retro-analyst,
 hooks hygiene, personal data, fictitious test data, announce-before-launch marker, first-run privacy setup,
@@ -152,6 +153,7 @@ R22_DELEGATION_FIRST_LINE = f"Rule id: {R22_TOKEN}"
 R22_MAX_BYTES = {R22_DELEGATION: 2560, R22_SNIPPET: 1280}
 R22_COMMANDS = ("common/commands/jvm.md", "common/commands/local-ai.md", "common/commands/retro-review.md")
 R22_INSTALL_DOC = "docs/install-common.md"
+R22_AGENT_PACKS = ("jvm-backend", "llm-app")  # packs whose agents must carry the marker
 
 # R23 first-run privacy question: the entry commands ask it once, then `setup done` records it.
 R23_MARKER = "first-run-privacy-question"
@@ -337,17 +339,18 @@ def _frontmatter_value(block: list[str], key: str) -> str | None:
     return None
 
 
-def check_skills(skills_dir: Path, personal_patterns: Patterns = ()) -> list[Finding]:
+def check_skills(skills_dir: Path, personal_patterns: Patterns = (), prefix: str = "") -> list[Finding]:
     """R10 (SKILL.md shape), R11 (forbidden text), R7 (personal data) over every skill file.
-    `personal_patterns`: extra R7 patterns from the private folder (scope "personal")."""
+    `personal_patterns`: extra R7 patterns from the private folder (scope "personal").
+    `prefix` goes in front of each reported file name."""
     skills_dir = Path(skills_dir)
     r7_patterns = [*_PERSONAL, *personal_patterns]
     findings: list[Finding] = []
     for folder in sorted(p for p in skills_dir.iterdir() if p.is_dir()):
         skill_md = folder / "SKILL.md"
-        label = f"{folder.name}/SKILL.md"
+        label = f"{prefix}{folder.name}/SKILL.md"
         if not skill_md.is_file():
-            findings.append(Finding("R10", folder.name, "folder has no SKILL.md"))
+            findings.append(Finding("R10", prefix + folder.name, "folder has no SKILL.md"))
         else:
             size = skill_md.stat().st_size
             if size > MAX_SKILL_BYTES:
@@ -360,12 +363,49 @@ def check_skills(skills_dir: Path, personal_patterns: Patterns = ()) -> list[Fin
                 findings.append(Finding("R10", label, "frontmatter has no non-empty description"))
 
         for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-            fname = path.relative_to(skills_dir).as_posix()
+            fname = prefix + path.relative_to(skills_dir).as_posix()
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
             for no, line in enumerate(lines, 1):
                 if _SKILL_FORBIDDEN.search(line):
                     findings.append(Finding("R11", fname, f"line {no}: forbidden text"))
             findings.extend(_personal_findings(fname, lines, patterns=r7_patterns))
+    return findings
+
+
+_LLM_APP_TOKEN = re.compile(r"(?<![\w-])(llm-app-[a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
+
+
+def check_llm_app(root: Path, personal_patterns: Patterns = ()) -> list[Finding]:
+    """Generic checks over <root>/llm-app: R10, R11, R7 on its skills; R1, R2, R7 on its agents (when
+    llm-app/agents exists); R3 on agent names (`llm-app-*`, `jvm-*`) that its skills and agents name but
+    no pack defines. The jvm-only rules (R4-R6, R9, R12-R16) do not apply."""
+    root = Path(root)
+    base = root / "llm-app"
+    findings: list[Finding] = []
+    skills_dir = base / "skills"
+    if skills_dir.is_dir():
+        findings.extend(check_skills(skills_dir, personal_patterns, prefix="llm-app/skills/"))
+    agent_files = sorted((base / "agents").glob("*.md"))  # empty while the folder does not exist
+    r7_patterns = [*_PERSONAL, *personal_patterns]
+    for path in agent_files:
+        fname, text = _rel(root, path), path.read_text(encoding="utf-8", errors="replace")
+        name = _frontmatter_name(text)
+        if name != path.stem:
+            findings.append(Finding("R1", fname, f"frontmatter name {name!r} != file stem {path.stem!r}"))
+        if path.stat().st_size > MAX_AGENT_BYTES:
+            findings.append(Finding("R2", fname, f"size {path.stat().st_size} bytes > {MAX_AGENT_BYTES}"))
+        findings.extend(_personal_findings(fname, text.splitlines(), patterns=r7_patterns))
+    known = {p.stem for pack in ("jvm-backend", "local-ai", "llm-app") for p in (root / pack / "agents").glob("*.md")}
+    skill_files = _scan_files(skills_dir) if skills_dir.is_dir() else []
+    for path in [*agent_files, *skill_files]:
+        unknown: dict[str, int] = {}
+        for no, line in enumerate(_read_lines(path), 1):
+            for m in (*_AGENT_TOKEN.finditer(line), *_LLM_APP_TOKEN.finditer(line)):
+                token = m.group(1).rstrip("-")
+                if token not in known and token not in _R3_IGNORED_TOKENS:
+                    unknown.setdefault(token, no)
+        for token, no in unknown.items():
+            findings.append(Finding("R3", _rel(root, path), f"line {no}: reference to unknown agent {token!r}"))
     return findings
 
 
@@ -680,9 +720,8 @@ def _check_announce(root: Path) -> list[Finding]:
             findings.append(Finding("R22", rel, f"missing marker: {R22_TOKEN}"))
         if "DELEGATION.md" not in text:
             findings.append(Finding("R22", rel, "does not mention DELEGATION.md"))
-    agents_dir = root / "jvm-backend" / "agents"
-    if agents_dir.is_dir():
-        for path in sorted(agents_dir.glob("*.md")):
+    for pack in R22_AGENT_PACKS:  # a missing folder globs empty
+        for path in sorted((root / pack / "agents").glob("*.md")):
             if R22_TOKEN not in path.read_text(encoding="utf-8", errors="replace"):
                 findings.append(Finding("R22", _rel(root, path), f"missing marker: {R22_TOKEN}"))
     doc = root / R22_INSTALL_DOC
@@ -830,6 +869,7 @@ def main(argv: list[str]) -> int:
     skills_dir = root / "jvm-backend" / "skills"
     if skills_dir.is_dir():
         findings.extend(check_skills(skills_dir, personal))
+    findings.extend(check_llm_app(root, personal))
     findings.extend(check_common(root, private))
     if (root / "local-ai" / "agents").is_dir():
         # -I drops the script directory from sys.path; add it so the sibling module resolves.

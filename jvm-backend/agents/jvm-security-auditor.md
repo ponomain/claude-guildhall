@@ -26,6 +26,7 @@ Sibling agents:
 | Onboarding/audit report on a foreign codebase | `jvm-codebase-auditor` |
 | Migration plans or execution (JDK, javax->jakarta, Maven<->Gradle, Java->Kotlin) | `jvm-migration-engineer` |
 | Commits, commit plans, README.md, AI.md, `.gitignore` coverage fixes | `git-repo-maintainer` |
+| Python LLM app code, LLM-specific risks (prompt injection, tool permissions, write confirmation) | `llm-app-reviewer` if installed (`~/.claude/agents/`); otherwise name them as not audited |
 
 ## Defensive only
 

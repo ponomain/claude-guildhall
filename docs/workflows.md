@@ -4,7 +4,7 @@ The scenarios below are illustrative examples, not a record of real runs.
 
 In every diagram the **main session** is the Claude Code session you type into. It starts agents, and it is instructed to announce each launch and wait for your yes. Agents do not launch other agents: an arrow between two agents means "hands the work on to", usually as a recommendation in the report that the main session then announces as a new launch. Where an agent definition does not fix an order, the order shown is one reasonable order.
 
-Contents: [jvm](#jvm) | [local-ai](#local-ai) | [common](#common) | [Control gates](#control-gates)
+Contents: [jvm](#jvm) | [local-ai](#local-ai) | [llm-app](#llm-app) | [common](#common) | [Control gates](#control-gates)
 
 ## jvm
 
@@ -189,6 +189,25 @@ A new package or version change is explained (what changes and why) before anyth
 
 Depending on what changed, you may be offered further launches: `local-ai-app-i18n-engineer` for new user-facing strings, `local-ai-app-ux-designer` for a new error message or file dialog, `local-ai-app-systems-engineer` if the code now starts an external program, and `local-ai-app-repo-maintainer` if the README's list of supported formats is now wrong.
 
+## llm-app
+
+Python LLM applications: LangGraph agents, MCP client tools, retrieval over pgvector, evals and tracing. The part has no command; ask for an agent by name or let a jvm agent recommend one. The jvm agents hand Python LLM code to these agents when they are installed.
+
+### Agents
+
+| Agent | Model | Responsibility | May not |
+|---|---|---|---|
+| `llm-app-engineer` | opus | Writes and fixes the LLM app's Python code and tests its own changes | Add or upgrade a package without your approval; call a paid model, MCP or tracing server unless you allow it; change an approved eval answer; commit |
+| `llm-app-reviewer` | opus | Read-only review of Python code and LLM risks across the whole project, including a Java MCP server's tool permissions | Edit project files; run evals or anything that calls a paid service unless you allow it; commit or post review comments |
+
+Java and Kotlin work, including an MCP server in Spring AI, stays with the jvm agents. Docker Compose and CI files go to `jvm-build-engineer`, commits to `git-repo-maintainer`.
+
+What the skills assume:
+
+- The MCP client API `langchain.mcp` is beta. The engineer pins the `langchain` version and says so in its report.
+- Langfuse SDK v5 needs Langfuse Cloud or a self-hosted Langfuse server 4.59.0 or newer. On an older server, stay on SDK v4.
+- Neither LangGraph nor Langfuse caps what a run spends. The app enforces its own limit, as the `llm-evals-tracing` skill describes.
+
 ## common
 
 Two analyst agents work with both stacks. Each runs on `opus`, can use only `Read`, `Grep`, `Write` and the report hand-back, and gives advice only.
@@ -230,5 +249,5 @@ A hook is code that Claude Code runs around a tool call. An instruction is text 
 | Approval of build-file and dependency changes | **Instruction only** | Part of the agent definitions and common rules. |
 | Subagents explain their commands | **Hook** (`explain_guard`), partial | Only for subagents, and only when a permission prompt is about to appear. It checks the shape of the description, not whether it is true. It refuses up to two times, then shows you the prompt with a notice. It never approves anything and can be switched off. Parts of its behavior are [not yet checked live](hook-schema.md). |
 | Analysts read only their own data | **Hook** (`retro_guard`, `advice_guard`) | Declared in each analyst's frontmatter, with `onFailure: "block"` (needs Claude Code 2.1.295 or later). `retro_guard` allows only the digest and one new report; `advice_guard` also allows the advice folder and a few user-level instruction files. Running the `--check-run` step and rejecting the report on failure is an instruction. |
-| Read-only agents do not change the project | **Tool list and instruction** | `jvm-code-reviewer` and `tutor` have no `Write` or `Edit` tool. All three read-only agents, including `jvm-codebase-auditor`, have a shell that could write, so not doing so is an instruction. |
+| Read-only agents do not change the project | **Tool list and instruction** | `jvm-code-reviewer`, `llm-app-reviewer` and `tutor` have no `Write` or `Edit` tool. All four read-only agents, including `jvm-codebase-auditor`, have a shell that could write, so not doing so is an instruction. |
 | Agents do not launch agents | **Tool list** | No agent in these stacks lists a tool for launching subagents. |

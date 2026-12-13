@@ -1,11 +1,13 @@
-"""The five installable parts and the files each one installs.
+"""The six installable parts and the files each one installs.
 
 Sources follow the spec table and the manual install docs (docs/install-common.md,
 docs/swap-in.md, docs/swap-in-local-ai.md). Tests, `__pycache__` and README files are never
 installed; the guard installs only `github_guard.py` and `explain_guard.py` (both standalone). `jvm` and `local-ai` also install the helper
 scripts their commands call (`state_tool.py`, `agent_stack_cli.py` and the shared module) and
 `DELEGATION.md`, but add no hooks. Either of them installs `commands/memorize.md`, which saves the
-notes of both stacks. `commands/guildhall.md` is installed with every selection.
+notes of both stacks. `llm-app` installs only its agents and skills plus
+`local-ai/skills/ai-app-security`: no command, hooks or scripts.
+`commands/guildhall.md` is installed with every selection.
 
 Destinations are POSIX-style paths relative to the user-level `.claude` folder. Files under
 `common/commands` and `common/agents` are rendered (tokens and part blocks); all others are copied
@@ -16,10 +18,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-PART_NAMES = ("jvm", "local-ai", "logging", "guard", "tokens")
+PART_NAMES = ("jvm", "local-ai", "llm-app", "logging", "guard", "tokens")
 REQUIRES = {"tokens": {"logging"}}
 # Default answer per part: True = yes, False = no, None = no default (the user must answer).
-DEFAULTS = {"jvm": None, "local-ai": None, "logging": True, "guard": True, "tokens": False}
+DEFAULTS = {"jvm": None, "local-ai": None, "llm-app": False, "logging": True, "guard": True, "tokens": False}
+# Skill folders of other packs that `llm-app` installs too (reused, not copied into llm-app/).
+LLM_APP_SHARED_SKILLS = (("local-ai", "ai-app-security"),)
 # Parts whose agents rely on a frontmatter hook barrier (retro-analyst, token-analyst).
 ANALYST_PARTS = {"logging", "tokens"}
 # Parts that add hooks to settings.json (same values as settings.SCRIPT_PARTS).
@@ -60,10 +64,10 @@ def _agents(repo: Path, pack: str) -> list[FileSpec]:
     return [FileSpec(p, f"agents/{p.name}", False) for p in sorted(folder.glob("*.md")) if not _skipped(p, folder)]
 
 
-def _skills(repo: Path, pack: str) -> list[FileSpec]:
+def _skills(repo: Path, pack: str, only: str | None = None) -> list[FileSpec]:
     folder = repo / pack / "skills"
     out = []
-    for p in sorted(folder.rglob("*")):
+    for p in sorted((folder / only if only else folder).rglob("*")):
         if p.is_file() and not _skipped(p, folder):
             out.append(FileSpec(p, "skills/" + p.relative_to(folder).as_posix(), False))
     return out
@@ -92,6 +96,10 @@ def files_for(repo: Path, parts: set[str]) -> list[FileSpec]:
         specs += _agents(repo, "local-ai") + _skills(repo, "local-ai")
         specs.append(FileSpec(repo / "local-ai" / "LOCAL-AI-COMMON.md", "local-ai/LOCAL-AI-COMMON.md", False))
         specs += [_common(repo, "commands", "local-ai.md"), _delegation(repo)] + _hooks(repo, _SUPPORT)
+    if "llm-app" in parts:
+        specs += _agents(repo, "llm-app") + _skills(repo, "llm-app")
+        for pack, skill in LLM_APP_SHARED_SKILLS:
+            specs += _skills(repo, pack, skill)
     if parts & {"jvm", "local-ai"}:
         specs.append(_common(repo, "commands", "memorize.md"))
     if "logging" in parts:

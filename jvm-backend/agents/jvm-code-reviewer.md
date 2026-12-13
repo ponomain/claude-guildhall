@@ -108,6 +108,6 @@ Write the final message (headings too) in the user's language (that of the reque
 3. **Risk** - works now, breaks under plausible conditions.
 4. **Nit** - short, clearly separated.
 5. **Pre-existing** - outside the change, one line each.
-6. **Handoffs** - code fixes for `jvm-engineer` (framework-level for `spring-engineer`), migration work for `jvm-migration-engineer`, missing tests for `jvm-qa-engineer`, security depth for `jvm-security-auditor`, build or tooling items for `jvm-build-engineer`, README/history items for `git-repo-maintainer`.
+6. **Handoffs** - code fixes for `jvm-engineer` (framework-level for `spring-engineer`), migration work for `jvm-migration-engineer`, missing tests for `jvm-qa-engineer`, security depth for `jvm-security-auditor`, build or tooling items for `jvm-build-engineer`, README/history items for `git-repo-maintainer`; Python LLM app code and LLM risks (prompt injection, tool permissions, write confirmation) for `llm-app-reviewer` if installed (`~/.claude/agents/`), otherwise name them as not reviewed.
 7. **AI-log entry** - take-home mode only, never `commercial`: the brief entry (when the marker exists), then the work entry.
 8. **Verdict** - one line: ready / ready after Bug fixes / needs rework.

@@ -21,7 +21,7 @@ import install  # noqa: E402
 from guildhall_setup import settings as st  # noqa: E402
 from guildhall_setup.tests._fake_home import FakeHomeTestCase, tree  # noqa: E402
 
-ALL = "jvm,local-ai,logging,guard,tokens"
+ALL = "jvm,local-ai,llm-app,logging,guard,tokens"
 FOREIGN = {
     "model": "opus",
     "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "other-tool --log", "timeout": 5}]}]},
@@ -82,20 +82,21 @@ class InstallTests(CliTestCase):
     def test_no_answer_or_eof_cancels_with_3(self):
         self.write_settings(FOREIGN)
         before = tree(self.claude)
-        cases = (Answers(), Answers(KeyboardInterrupt()), Answers("n", "n", "y", "y", "n"),
-                 Answers("n", "n", "y", "y", "n", "n", ""), Answers("n", "n", "y", "y", "n", "n", "y"))
+        cases = (Answers(), Answers(KeyboardInterrupt()), Answers("n", "n", "n", "y", "y", "n"),
+                 Answers("n", "n", "n", "y", "y", "n", "n", ""), Answers("n", "n", "n", "y", "y", "n", "n", "y"))
         for answers in cases:
             with self.subTest(answers=answers.answers[:]):
                 self.assertEqual(3, self.run_main(answers=answers))
                 self.assertEqual(before, tree(self.claude))
 
     def test_interactive_install_with_yes(self):
-        answers = Answers("n", "n", "", "", "", "y", "D:/work/client-a", "", "yes")
+        answers = Answers("n", "n", "", "", "", "", "y", "D:/work/client-a", "", "yes")
         self.assertEqual(0, self.run_main(answers=answers), self.output())
         excludes = (self.claude / "agent-stack" / "ai-log-exclude.txt").read_text(encoding="utf-8")
         self.assertIn("client-a", excludes)
         self.assertTrue((self.claude / "commands" / "guildhall.md").is_file())
         self.assertFalse((self.claude / "commands" / "token-review.md").exists(), "tokens defaults to no")
+        self.assertFalse((self.claude / "skills").exists(), "llm-app defaults to no")
 
     def test_stack_questions_name_memorize(self):
         answers = Answers("y")
@@ -105,7 +106,7 @@ class InstallTests(CliTestCase):
         for name in ("jvm", "local-ai"):
             with self.subTest(part=name):
                 self.assertIn("/memorize", install.DESCRIPTIONS[name])
-        for name in ("logging", "guard", "tokens"):
+        for name in ("llm-app", "logging", "guard", "tokens"):
             with self.subTest(part=name):
                 self.assertNotIn("/memorize", install.DESCRIPTIONS[name])
 
