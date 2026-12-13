@@ -1,0 +1,597 @@
+"""claude-guildhall installer (Windows, Python 3.12+, standard library only, no network).
+
+Usage:
+    py install.py                     ask which parts to install, show the plan, apply after "yes"
+    py install.py --dry-run           show the plan only; changes nothing
+    py install.py --uninstall         remove what the manifest lists (logs and reports are kept)
+    py install.py --yes --parts logging,guard --no-exclude
+                                      non-interactive; with `logging` one of --exclude PATH
+                                      (repeatable) or --no-exclude is required
+
+Order of an install: checks -> parts -> client/NDA folders -> plan -> "yes" -> files ->
+`agent_stack_cli.py exclude add` / `setup` -> hooks in settings.json -> manifest -> `status`.
+Hooks are connected only after the exclusions are written. If any step after the first file write
+fails (or Ctrl+C), every file and settings.json are put back as they were; added exclusions are
+kept on purpose (an extra exclusion only means less logging) and are reported.
+
+Exit codes: 0 done, 1 a check failed or an error, 2 bad arguments, 3 cancelled.
+"""
+from __future__ import annotations
+
+import sys
+
+sys.dont_write_bytecode = True  # keep the repository free of __pycache__
+
+import argparse  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+import subprocess  # noqa: E402
+from datetime import datetime  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+REPO = Path(__file__).resolve().parent
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))  # `python -I install.py` does not add the script folder
+
+from guildhall_setup import manifest as mf  # noqa: E402
+from guildhall_setup import parts as parts_mod  # noqa: E402
+from guildhall_setup import plan as plan_mod  # noqa: E402
+from guildhall_setup import settings as st  # noqa: E402
+from guildhall_setup.render import UnsafePathError, check_path  # noqa: E402
+
+EXIT_OK, EXIT_FAIL, EXIT_ARGS, EXIT_CANCEL = 0, 1, 2, 3
+# Claude Code versions below this apply the analysts' frontmatter hook barrier unreliably (spec).
+MIN_CLAUDE = (2, 1, 295)
+DESCRIPTIONS = {
+    "jvm": "11 JVM agents, 6 skills, COMMERCIAL.md, /jvm",
+    "local-ai": "9 local-AI agents, 15 skills, shared rules, /local-ai",
+    "logging": "hooks that log prompts and subagent runs, /privacy, /retro-review, retro-analyst",
+    "guard": "github_guard: asks before GitHub writes; explain_guard: subagents explain commands",
+    "tokens": "token accounting hooks, /token-review, token-analyst (needs logging)",
+}
+_LEGACY = re.compile(r"ai-log-[A-Za-z0-9_-]*\.ps1", re.IGNORECASE)
+_DRIVE_PATH = re.compile(r"^[A-Za-z]:[\\/]+[^\\/]")
+_SHORT_NAME = re.compile(r"~[0-9]")
+
+
+class ArgError(Exception):
+    pass
+
+
+class Cancelled(Exception):
+    pass
+
+
+class CheckFailed(Exception):
+    pass
+
+
+class StepError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ArgError(message)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = _Parser(prog="install.py", description="Install, update or remove claude-guildhall in your user-level .claude folder.")
+    p.add_argument("--dry-run", action="store_true", help="show the plan and change nothing")
+    p.add_argument("--uninstall", action="store_true", help="remove what the install manifest lists")
+    p.add_argument("--parts", help="comma-separated: " + ",".join(parts_mod.PART_NAMES))
+    p.add_argument("--yes", action="store_true", help="do not ask; apply the plan")
+    p.add_argument("--exclude", action="append", default=[], metavar="PATH",
+                   help="client/NDA folder never to log (drive-letter path; repeatable)")
+    p.add_argument("--no-exclude", action="store_true", help="there are no client/NDA folders")
+    p.add_argument("--on-conflict", choices=("skip", "replace"),
+                   help="what to do with files that are not ours (default: skip; replace backs them up)")
+    return p
+
+
+def exclude_problem(path: str) -> str | None:
+    """Same rules as `agent_stack_cli.py exclude add`, checked before anything is changed."""
+    if not path or any(ch in path for ch in "\r\n\x00"):
+        return "the folder is empty or contains a line break"
+    if path[:2] in ("\\\\", "//", "\\/", "/\\"):
+        return "device and UNC paths are not supported; use the drive-letter form, e.g. D:/work/client-a"
+    if not _DRIVE_PATH.match(path):
+        return "use an absolute drive-letter path, e.g. D:/work/client-a"
+    if any(_SHORT_NAME.search(part) for part in re.split(r"[\\/]", path)):
+        return "8.3 short paths are not supported; use the full folder name"
+    absolute = os.path.abspath(path)
+    if os.path.dirname(absolute) == absolute:
+        return "a drive root is not a project folder"
+    return None
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    args = build_parser().parse_args(argv)
+    if args.exclude and args.no_exclude:
+        raise ArgError("--exclude and --no-exclude exclude each other")
+    if args.uninstall and (args.parts is not None or args.exclude or args.no_exclude or args.on_conflict):
+        raise ArgError("--uninstall takes only --dry-run and --yes")
+    if args.parts is not None:
+        names = {x.strip() for x in args.parts.split(",") if x.strip()}
+        unknown = names - set(parts_mod.PART_NAMES)
+        if unknown:
+            raise ArgError(f"unknown part(s): {', '.join(sorted(unknown))}; known: {', '.join(parts_mod.PART_NAMES)}")
+        args.parts = names
+    for path in args.exclude:
+        problem = exclude_problem(path)
+        if problem:
+            raise ArgError(f"--exclude: {problem}")
+    return args
+
+
+def in_venv() -> bool:
+    return sys.prefix != sys.base_prefix
+
+
+def claude_home() -> Path:
+    return Path.home() / ".claude"
+
+
+def make_tokens(claude: Path) -> dict[str, str]:
+    return {
+        "<PY>": Path(sys.executable).as_posix(),
+        "<HOOKS_DIR>": (claude / "agent-stack" / "hooks").as_posix(),
+        "<DELEGATION>": (claude / "agent-stack" / "DELEGATION.md").as_posix(),
+    }
+
+
+def _same_path(a: str | Path, b: str | Path) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def preflight() -> Path:
+    if sys.platform != "win32":
+        raise CheckFailed("this installer supports Windows only")
+    if sys.version_info < (3, 12):
+        raise CheckFailed("Python 3.12 or newer is required")
+    if in_venv():
+        raise CheckFailed("run it with the system Python, not from a virtual environment "
+                          "(the hooks would depend on that environment)")
+    claude = claude_home()
+    if not claude.is_dir():
+        raise CheckFailed(f"{claude} does not exist; start Claude Code once, then run this again")
+    config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    if config_dir and not _same_path(config_dir, claude):
+        raise CheckFailed("CLAUDE_CONFIG_DIR points to another folder; the hooks always write to "
+                          "~/.claude/agent-stack, so this setup is not supported")
+    try:
+        for value in make_tokens(claude).values():
+            check_path(value)
+    except UnsafePathError as exc:
+        raise CheckFailed(f"{exc} (Python or the .claude folder)") from None
+    if not Path(sys.executable).is_file():
+        raise CheckFailed("cannot find the running python.exe")
+    return claude
+
+
+def run_cli(hooks_dir: Path, *args: str) -> tuple[int, str, str]:
+    """Run the installed agent_stack_cli.py; `-X utf8` so non-ASCII paths print without errors."""
+    script = hooks_dir / "agent_stack_cli.py"
+    result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(script), *args],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace",
+                            cwd=str(hooks_dir), timeout=60)
+    return result.returncode, result.stdout.strip(), result.stderr.strip()
+
+
+def _cli_ok(hooks_dir: Path, *args: str) -> str:
+    code, stdout, stderr = run_cli(hooks_dir, *args)
+    if code != 0:
+        raise StepError(f"agent_stack_cli.py {' '.join(args[:2])} failed: {stderr or stdout or code}")
+    return stdout
+
+
+def find_on_path(name: str) -> str | None:
+    """`name` + a PATHEXT suffix in an absolute PATH folder. Unlike shutil.which on Windows, the
+    current folder is never searched, so a `claude.cmd` lying in it is not run."""
+    exts = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e.strip()]
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip().strip('"')
+        if not folder or not os.path.isabs(folder):
+            continue
+        for ext in exts:
+            candidate = os.path.join(folder, name + ext.strip())
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def claude_version() -> tuple[int, int, int] | None:
+    exe = find_on_path("claude")
+    if not exe:
+        return None
+    try:
+        result = subprocess.run([exe, "--version"], capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", result.stdout)
+    return tuple(int(x) for x in match.groups()) if match else None
+
+
+def legacy_hooks(settings: dict) -> list[str]:
+    found = set()
+    for groups in settings.get("hooks", {}).values():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                found.update(m.group(0) for m in _LEGACY.finditer(str(hook.get("command", ""))))
+    return sorted(found)
+
+
+def _ask(input_fn, prompt: str) -> str:
+    try:
+        return input_fn(prompt)
+    except (EOFError, KeyboardInterrupt):
+        raise Cancelled from None
+
+
+def ask_yes_no(input_fn, out, question: str, default: bool | None) -> bool:
+    suffix = {True: " [Y/n] ", False: " [y/N] ", None: " [y/n] "}[default]
+    while True:
+        answer = _ask(input_fn, question + suffix).strip().lower()
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+        if answer == "" and default is not None:
+            return default
+        out("Please answer y or n.")
+
+
+def select_parts(args, manifest, input_fn, out) -> set[str]:
+    previous = set(manifest.parts) if manifest else None
+    if args.parts is not None:
+        chosen = set(args.parts)
+    elif args.yes:
+        chosen = previous if previous is not None else {p for p, d in parts_mod.DEFAULTS.items() if d}
+    else:
+        out("Choose the parts to install (/guildhall is always installed):")
+        chosen = set()
+        for name in parts_mod.PART_NAMES:
+            default = (name in previous) if previous is not None else parts_mod.DEFAULTS[name]
+            if ask_yes_no(input_fn, out, f"  {name}: {DESCRIPTIONS[name]}?", default):
+                chosen.add(name)
+    resolved = parts_mod.resolve(chosen)
+    if resolved != chosen:
+        out("Note: tokens needs logging, so logging is added.")
+    return resolved
+
+
+def check_warnings(args, settings: dict, parts: set[str], input_fn, out) -> None:
+    legacy = legacy_hooks(settings)
+    if legacy:
+        out(f"Warning: settings.json runs the older prompt-capture hooks {', '.join(legacy)}. They can copy "
+            "your prompts into docs/ai-log.md of any repository with their marker. This installer does not "
+            "remove them; see docs/install-common.md, Step 3.")
+        if args.yes and not args.dry_run:
+            raise CheckFailed("older prompt-capture hooks found; remove them first or run without --yes to confirm")
+        if not args.dry_run and not ask_yes_no(input_fn, out, "Continue anyway?", False):
+            raise Cancelled
+    if parts & parts_mod.ANALYST_PARTS:
+        version = claude_version()
+        floor = ".".join(map(str, MIN_CLAUDE))
+        if version is None:
+            out(f"Warning: could not determine the Claude Code version. The analysts' read barrier needs {floor} "
+                "or newer; on the first /retro-review or /token-review run the check must print `Barrier: ok`.")
+        elif version < MIN_CLAUDE:
+            out(f"Warning: Claude Code {'.'.join(map(str, version))} is older than {floor}; the read barrier of "
+                "retro-analyst and token-analyst may not apply. Update Claude Code first.")
+            if args.yes and not args.dry_run:
+                raise CheckFailed(f"Claude Code older than {floor}; update it or run without --yes to confirm")
+            if not args.dry_run and not ask_yes_no(input_fn, out, "Install the analysts anyway?", False):
+                raise Cancelled
+
+
+def data_dir_override(settings: dict) -> str | None:
+    """AGENT_STACK_DATA as the hooks may see it: settings.json `env` first, then this process."""
+    env = settings.get("env")
+    value = env.get("AGENT_STACK_DATA") if isinstance(env, dict) else None
+    if value is None:
+        value = os.environ.get("AGENT_STACK_DATA")
+    return str(value) if value else None
+
+
+def check_data_dir(args, settings: dict, logging_new: bool, excludes: list[str], out) -> None:
+    """The exclusions and the first-run flag go to ~/.claude/agent-stack. With AGENT_STACK_DATA set,
+    the hooks may read another folder and log the excluded projects, so refuse instead."""
+    override = data_dir_override(settings)
+    if not override or not (logging_new or excludes):
+        return
+    message = (f"AGENT_STACK_DATA is set ({override}): the logging hooks may keep their data and read the "
+               "exclude list there, while this installer writes to ~/.claude/agent-stack. Remove "
+               "AGENT_STACK_DATA (settings.json `env` and your environment) and run this again, or install "
+               "logging by hand (docs/install-common.md)")
+    if args.dry_run:
+        out(f"Warning: {message}.")
+        return
+    raise CheckFailed(message)
+
+
+def ask_exclusions(args, input_fn, out) -> list[str]:
+    if args.exclude:
+        return list(args.exclude)
+    if args.no_exclude:
+        return []
+    if args.yes:
+        raise ArgError("--yes with logging needs --exclude PATH (repeatable) or --no-exclude")
+    out("Logging records your prompts for every project unless its folder is excluded. Client and NDA "
+        "folders are excluded before the hooks are connected.")
+    if not ask_yes_no(input_fn, out, "Do you have client or NDA project folders that must not be logged?", None):
+        return []
+    paths: list[str] = []
+    while True:
+        answer = _ask(input_fn, "  Folder to exclude (e.g. D:/work/client-a; empty line to finish): ").strip()
+        if len(answer) > 1 and answer[0] == answer[-1] and answer[0] in "\"'":
+            answer = answer[1:-1]
+        if not answer:
+            return paths
+        problem = exclude_problem(answer)
+        if problem:
+            out(f"  Not added: {problem}.")
+            continue
+        paths.append(answer)
+
+
+def _hook_line(h: st.HookEntry) -> str:
+    matcher = f" [{h.matcher}]" if h.matcher else ""
+    return f"  {h.event}{matcher}: {h.command}"
+
+
+def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added, already, excludes, logging_new) -> None:
+    out(f"Claude folder: {claude}")
+    out(f"Parts: {', '.join(sorted(parts)) or '(none)'} + /guildhall")
+    for label, items in (("create", p.create), ("update", p.update), ("remove", p.remove)):
+        if items:
+            out(f"Files to {label} ({len(items)}):")
+            out("\n".join(f"  {a.dest}" for a in items))
+    if p.unchanged:
+        out(f"Files already up to date: {len(p.unchanged)}")
+    if p.conflict:
+        out(f"Conflicts ({len(p.conflict)}): kept unless you choose replace (your copy then goes to "
+            "agent-stack/backup/<time>/):")
+        out("\n".join(f"  {a.dest} ({a.reason})" for a in p.conflict))
+    if p.kept:
+        out("Kept, edited after install (their part is no longer selected):")
+        out("\n".join(f"  {a.dest}" for a in p.kept))
+    if stale:
+        out(f"settings.json: remove {len(stale)} hook entr{'y' if len(stale) == 1 else 'ies'}:")
+        out("\n".join(_hook_line(h) for h in stale))
+    if added:
+        out(f"settings.json: add {len(added)} hook entr{'y' if len(added) == 1 else 'ies'}:")
+        out("\n".join(_hook_line(h) for h in added))
+    if already:
+        out(f"settings.json: {len(already)} hook entr{'y' if len(already) == 1 else 'ies'} already connected")
+    if "logging" in parts:
+        if excludes:
+            out("Folders to exclude from logging (written before the hooks are connected):")
+            out("\n".join(f"  {x}" for x in excludes))
+        elif logging_new:
+            out("No client or NDA folders to exclude.")
+
+
+def _owned(h: st.HookEntry, claude: Path, files: dict[str, str]) -> bool:
+    """An already-present hook counts as ours if it runs a script this manifest installed."""
+    script = st.script_path(h.command)
+    prefix = st.norm_path((claude / "agent-stack" / "hooks").as_posix()) + "/"
+    if not script or not script.startswith(prefix):
+        return False
+    rel = "agent-stack/hooks/" + script[len(prefix):]
+    return any(dest.casefold() == rel for dest in files)
+
+
+def _restore_settings(path: Path, original: bytes | None) -> None:
+    if original is None:
+        path.unlink(missing_ok=True)
+    else:
+        st.write_bytes_atomic(path, original)
+
+
+def execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale, desired, excludes, out) -> int:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    original = settings_path.read_bytes() if settings_path.exists() else None
+    saved = st.backup(settings_path, stamp) if original is not None else None
+    hooks_dir = claude / "agent-stack" / "hooks"
+    journal = None
+    setup_before = None
+    added_excludes: list[str] = []
+    try:
+        if stale:  # hooks of dropped parts go first, so none points at a file removed below
+            st.write_atomic(settings_path, st.remove(st.load(settings_path), stale))
+        new_manifest, journal = plan_mod.apply_with_journal(p, claude, on_conflict, stamp)
+        if (hooks_dir / "agent_stack_cli.py").is_file():
+            setup_before = _cli_ok(hooks_dir, "setup", "status")
+            if "logging" in parts:
+                if "logging" not in previous_parts:
+                    _cli_ok(hooks_dir, "setup", "reset")  # first-run question open until answered below
+                for folder in excludes:
+                    if _cli_ok(hooks_dir, "exclude", "add", folder).startswith("added:"):
+                        added_excludes.append(folder)
+            _cli_ok(hooks_dir, "setup", "done")
+        merged, added, already = st.merge(st.load(settings_path), desired)
+        if added:
+            st.write_atomic(settings_path, merged)  # hooks only after the exclusions
+        new_manifest.hooks = [h.to_dict() for h in added + [h for h in already if _owned(h, claude, new_manifest.files)]]
+        journal.touch(mf.manifest_path(claude))
+        mf.save(claude, new_manifest)
+    except BaseException as exc:
+        problems = []
+        if setup_before in ("done", "pending"):
+            try:
+                run_cli(hooks_dir, "setup", "done" if setup_before == "done" else "reset")
+            except (OSError, subprocess.SubprocessError):
+                problems.append("first-run flag")
+        if journal is not None:
+            problems += journal.rollback()
+        try:
+            _restore_settings(settings_path, original)
+        except OSError:
+            problems.append(str(settings_path))
+        reason = "cancelled" if isinstance(exc, KeyboardInterrupt) else f"{type(exc).__name__}: {exc}"
+        out(f"Error ({reason}). Everything installed in this run was rolled back.")
+        if saved:
+            out(f"settings.json backup: {saved}")
+        if added_excludes:
+            out("Kept on purpose: the exclusions added in this run (" + ", ".join(added_excludes) + ").")
+        if problems:
+            out("Could not restore: " + ", ".join(problems))
+        return EXIT_CANCEL if isinstance(exc, KeyboardInterrupt) else EXIT_FAIL
+
+    try:
+        st.load(settings_path)
+    except st.SettingsError as exc:
+        out(f"Warning: settings.json does not read back cleanly ({exc}); restore it from {saved}.")
+        return EXIT_FAIL
+    if (hooks_dir / "agent_stack_cli.py").is_file():
+        code, stdout, stderr = run_cli(hooks_dir, "status")
+        out(stdout if code == 0 else f"Warning: status check failed: {stderr}")
+    out("Done. Restart Claude Code so it loads the new agents, commands and hooks. Run /guildhall for an overview.")
+    if saved:
+        out(f"settings.json backup: {saved}")
+    skipped = [a.dest for a in p.conflict] if on_conflict == "skip" else []
+    if skipped:
+        out("Not installed (conflicts kept): " + ", ".join(skipped))
+    out(f"Optional: paste {REPO / 'common' / 'CLAUDE.snippet.md'} into your CLAUDE.md yourself; "
+        "the installer never edits CLAUDE.md.")
+    return EXIT_OK
+
+
+def uninstall_flow(args, claude, settings_path, current, manifest, input_fn, out) -> int:
+    if manifest is None:
+        out("No install manifest found: nothing was installed by this installer, so nothing is removed. "
+            "A manual install is removed by hand (docs/install-common.md, Rollback).")
+        return EXIT_FAIL
+    entries = manifest.hook_entries()
+    new_settings = st.remove(current, entries)
+    hooks_change = new_settings != current
+    out(f"Claude folder: {claude}")
+    out(f"Files to remove ({len(manifest.files)}; files edited after install are kept):")
+    out("\n".join(f"  {d}" for d in sorted(manifest.files)))
+    if manifest.backups:
+        out("Your earlier copies to put back: " + ", ".join(sorted(manifest.backups)))
+    if hooks_change:
+        out(f"settings.json: remove {len(entries)} hook entries:")
+        out("\n".join(_hook_line(h) for h in entries))
+    out(f"Kept: logs, reports and settings of the data folder {claude / 'agent-stack'}.")
+    if args.dry_run:
+        out("Dry run: nothing was changed.")
+        return EXIT_OK
+    if not args.yes and _ask(input_fn, "Type yes to uninstall: ").strip().lower() != "yes":
+        raise Cancelled
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    original = settings_path.read_bytes() if settings_path.exists() else None
+    saved = st.backup(settings_path, stamp) if original is not None and hooks_change else None
+    try:
+        if hooks_change:  # hooks first: none may point at a removed script
+            st.write_atomic(settings_path, new_settings)
+        report = plan_mod.uninstall(claude, manifest)
+    except BaseException as exc:
+        try:
+            _restore_settings(settings_path, original)
+        except OSError:
+            out(f"Could not restore settings.json; backup: {saved}")
+        out(f"Error ({type(exc).__name__}: {exc}). Nothing was removed.")
+        return EXIT_CANCEL if isinstance(exc, KeyboardInterrupt) else EXIT_FAIL
+    try:
+        mf.manifest_path(claude).unlink(missing_ok=True)
+    except OSError as exc:
+        out(f"Warning: could not delete the manifest ({type(exc).__name__}).")
+    out(f"Removed {len(report.removed)} files.")
+    if report.restored:
+        out("Put back your earlier copies: " + ", ".join(report.restored))
+    if report.kept_modified:
+        out("Kept (edited after install): " + ", ".join(report.kept_modified))
+    out(f"Not removed: logs, reports and the exclude list in {claude / 'agent-stack'} (ai-log, worklog, state, "
+        "reports, retro, usage). Delete that folder yourself if you no longer want them; it cannot be undone.")
+    if saved:
+        out(f"settings.json backup: {saved}")
+    out("If you pasted the CLAUDE.snippet.md block into a CLAUDE.md, remove it by hand. Restart Claude Code.")
+    return EXIT_OK
+
+
+def run(args, input_fn, out) -> int:
+    claude = preflight()
+    settings_path = claude / "settings.json"
+    if st.is_link(settings_path):
+        raise CheckFailed("settings.json is a symlink or junction; this installer will not replace it")
+    try:
+        current = st.load(settings_path)
+        manifest = mf.load(claude)
+    except (st.SettingsError, mf.ManifestError) as exc:
+        raise CheckFailed(f"{exc}; fix or restore it first") from None
+    if args.uninstall:
+        return uninstall_flow(args, claude, settings_path, current, manifest, input_fn, out)
+
+    try:
+        example = json.loads((REPO / "common" / "settings.example.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CheckFailed(f"cannot read common/settings.example.json ({type(exc).__name__})") from None
+    tokens = make_tokens(claude)
+    parts = select_parts(args, manifest, input_fn, out)
+    check_warnings(args, current, parts, input_fn, out)
+    previous_parts = set(manifest.parts) if manifest else set()
+    logging_new = "logging" in parts and "logging" not in previous_parts
+    if "logging" in parts and not args.dry_run:
+        excludes = ask_exclusions(args, input_fn, out)
+    else:
+        excludes = list(args.exclude)
+    if "logging" in parts:
+        check_data_dir(args, current, logging_new, excludes, out)
+
+    try:
+        p = plan_mod.build_plan(REPO, claude, parts, manifest, tokens)
+        desired = st.hooks_from_example(example, parts, tokens)
+        keys = {(e.event, e.matcher or "", e.command) for e in desired}
+        stale = [h for h in (manifest.hook_entries() if manifest else []) if (h.event, h.matcher or "", h.command) not in keys]
+        _, added, already = st.merge(st.remove(current, stale), desired)
+    except (plan_mod.PlanError, st.SettingsError, mf.ManifestError) as exc:
+        raise CheckFailed(str(exc)) from None
+    show_plan(out, claude, parts, p, stale, added, already, excludes, logging_new)
+
+    on_conflict = args.on_conflict
+    if on_conflict is None:
+        if p.conflict and not args.yes and not args.dry_run:
+            replace = ask_yes_no(input_fn, out, "Replace the conflicting files (your copies are backed up)?", False)
+            on_conflict = "replace" if replace else "skip"
+        else:
+            on_conflict = "skip"
+    changes = (p.create or p.update or p.remove or (p.conflict and on_conflict == "replace") or stale or added
+               or excludes or manifest is None or set(manifest.parts) != parts)
+    if not changes:
+        out("Nothing to change.")
+        return EXIT_OK
+    if args.dry_run:
+        out("Dry run: nothing was changed.")
+        return EXIT_OK
+    if not args.yes and _ask(input_fn, "Type yes to apply these changes: ").strip().lower() != "yes":
+        raise Cancelled
+    return execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale, desired, excludes, out)
+
+
+def main(argv: list[str], input_fn=input, out=print) -> int:
+    try:
+        args = parse_args(argv)
+    except ArgError as exc:
+        out(f"install.py: {exc}")
+        return EXIT_ARGS
+    except SystemExit as exc:  # --help
+        return EXIT_OK if not exc.code else EXIT_ARGS
+    try:
+        return run(args, input_fn, out)
+    except ArgError as exc:
+        out(f"install.py: {exc}. Nothing was changed.")
+        return EXIT_ARGS
+    except Cancelled:
+        out("Cancelled. Nothing was changed.")
+        return EXIT_CANCEL
+    except CheckFailed as exc:
+        out(f"Stopped: {exc}. Nothing was changed.")
+        return EXIT_FAIL
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

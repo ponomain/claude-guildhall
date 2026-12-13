@@ -1,0 +1,356 @@
+"""End-to-end tests for install.py on a fake home and a repository copy.
+
+Every test runs inside FakeHome (USERPROFILE and HOME point into a temp folder) and checks that the
+resolved `.claude` lies inside it before install.main runs. `claude --version` is never called.
+
+Run: <PY> -I -B -m unittest discover -s <REPO>\\guildhall_setup\\tests -t <REPO>
+"""
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import install  # noqa: E402
+from guildhall_setup import settings as st  # noqa: E402
+from guildhall_setup.tests._fake_home import FakeHomeTestCase, tree  # noqa: E402
+
+ALL = "jvm,local-ai,logging,guard,tokens"
+FOREIGN = {
+    "model": "opus",
+    "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "other-tool --log", "timeout": 5}]}]},
+}
+
+
+class Answers:
+    """input() replacement: returns the given answers in order, then raises EOFError."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.asked = []
+
+    def __call__(self, prompt=""):
+        self.asked.append(prompt)
+        if not self.answers:
+            raise EOFError
+        answer = self.answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+
+class CliTestCase(FakeHomeTestCase):
+    def setUp(self):
+        super().setUp()
+        for name, value in (("REPO", self.repo), ("claude_version", lambda: (2, 1, 300))):
+            patcher = mock.patch.object(install, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.lines = []
+        self.settings_path = self.claude / "settings.json"
+
+    def run_main(self, *argv, answers=None):
+        self.fake.assert_inside(install.claude_home())
+        return install.main(list(argv), input_fn=answers or Answers(), out=self.lines.append)
+
+    def output(self) -> str:
+        return "\n".join(str(x) for x in self.lines)
+
+    def write_settings(self, data):
+        self.settings_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def files_tree(self):
+        """Tree of .claude without the timestamped settings backups."""
+        return {k: v for k, v in tree(self.claude).items() if not k.startswith("settings.json.")}
+
+
+class InstallTests(CliTestCase):
+    def test_dry_run_changes_nothing(self):
+        self.write_settings(FOREIGN)
+        before = tree(self.claude)
+        self.assertEqual(0, self.run_main("--dry-run", "--parts", ALL))
+        self.assertEqual(before, tree(self.claude))
+        self.assertIn("Dry run", self.output())
+        self.assertIn("agent_log.py", self.output(), "the plan lists the hooks to add")
+
+    def test_no_answer_or_eof_cancels_with_3(self):
+        self.write_settings(FOREIGN)
+        before = tree(self.claude)
+        cases = (Answers(), Answers(KeyboardInterrupt()), Answers("n", "n", "y", "y", "n"),
+                 Answers("n", "n", "y", "y", "n", "n", ""), Answers("n", "n", "y", "y", "n", "n", "y"))
+        for answers in cases:
+            with self.subTest(answers=answers.answers[:]):
+                self.assertEqual(3, self.run_main(answers=answers))
+                self.assertEqual(before, tree(self.claude))
+
+    def test_interactive_install_with_yes(self):
+        answers = Answers("n", "n", "", "", "", "y", "D:/work/client-a", "", "yes")
+        self.assertEqual(0, self.run_main(answers=answers), self.output())
+        excludes = (self.claude / "agent-stack" / "ai-log-exclude.txt").read_text(encoding="utf-8")
+        self.assertIn("client-a", excludes)
+        self.assertTrue((self.claude / "commands" / "guildhall.md").is_file())
+        self.assertFalse((self.claude / "commands" / "token-review.md").exists(), "tokens defaults to no")
+
+    def test_yes_with_logging_requires_exclude_choice(self):
+        before = tree(self.claude)
+        self.assertEqual(2, self.run_main("--yes", "--parts", "logging"))
+        self.assertEqual(2, self.run_main("--yes", "--parts", "tokens"), "tokens pulls in logging")
+        self.assertEqual(2, self.run_main("--yes", "--parts", "guard", "--exclude", "D:/x", "--no-exclude"))
+        self.assertEqual(2, self.run_main("--yes", "--parts", "logging", "--exclude", "relative/path"))
+        self.assertEqual(2, self.run_main("--parts", "nope"))
+        self.assertEqual(before, tree(self.claude))
+
+    def test_exclusions_written_before_hooks(self):
+        events = []
+        real_cli, real_write = install.run_cli, st.write_atomic
+
+        def cli(hooks_dir, *args):
+            events.append(("cli",) + args)
+            return real_cli(hooks_dir, *args)
+
+        def write(path, data):
+            has_ours = "agent_log.py" in json.dumps(data)
+            events.append(("settings", has_ours))
+            return real_write(path, data)
+
+        with mock.patch.object(install, "run_cli", cli), mock.patch.object(st, "write_atomic", write):
+            code = self.run_main("--yes", "--parts", "logging,guard", "--exclude", "D:/work/client-a",
+                                 "--exclude", "E:/nda/project b")
+        self.assertEqual(0, code, self.output())
+        first_hooks = events.index(("settings", True))
+        cli_calls = [i for i, e in enumerate(events) if e[0] == "cli" and e[1] in ("exclude", "setup")]
+        self.assertTrue(cli_calls)
+        self.assertLess(max(cli_calls), first_hooks, events)
+        self.assertIn(("cli", "exclude", "add", "E:/nda/project b"), events)
+        self.assertIn(("cli", "setup", "done"), events)
+
+    def test_fresh_install_then_rerun_is_noop(self):
+        self.write_settings(FOREIGN)
+        self.assertEqual(0, self.run_main("--yes", "--parts", ALL, "--no-exclude"), self.output())
+        data = st.load(self.settings_path)
+        self.assertEqual(FOREIGN["hooks"]["UserPromptSubmit"][0], data["hooks"]["UserPromptSubmit"][0])
+        self.assertEqual("opus", data["model"])
+        self.assertEqual(1 + 8, sum(len(g["hooks"]) for groups in data["hooks"].values() for g in groups))
+        manifest = json.loads((self.claude / "agent-stack" / "install-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(8, len(manifest["hooks"]))
+        self.assertEqual(sorted(ALL.split(",")), sorted(manifest["parts"]))
+        before = tree(self.claude)
+        self.assertEqual(0, self.run_main("--yes", "--no-exclude"), self.output())
+        self.assertEqual(before, tree(self.claude))
+        self.assertIn("Nothing to change", self.output())
+
+    def test_manual_install_without_manifest_not_duplicated(self):
+        tokens = install.make_tokens(self.claude)
+        example = json.loads((self.repo / "common" / "settings.example.json").read_text(encoding="utf-8"))
+        manual = st.hooks_from_example(example, {"logging"}, dict(tokens, **{"<PY>": "D:/py/python.exe"}))
+        self.write_settings(st.merge(FOREIGN, manual)[0])
+        own = self.claude / "commands" / "privacy.md"
+        own.parent.mkdir()
+        own.write_text("an older manual copy\n", encoding="utf-8")
+        self.assertEqual(0, self.run_main("--yes", "--parts", "logging", "--no-exclude"), self.output())
+        data = st.load(self.settings_path)
+        self.assertEqual(3, len(data["hooks"]["UserPromptSubmit"]) + len(data["hooks"]["SubagentStop"]))
+        self.assertIn("privacy.md", self.output())
+        self.assertEqual("an older manual copy\n", own.read_text(encoding="utf-8"))
+
+    def test_bad_settings_aborts_without_copying(self):
+        for raw in (b"{", b'{"hooks": []}', b'{"hooks": {"Stop": {}}}'):
+            with self.subTest(raw=raw):
+                self.settings_path.write_bytes(raw)
+                before = tree(self.claude)
+                self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
+                self.assertEqual(before, tree(self.claude))
+
+    def test_failure_after_files_rolls_back(self):
+        self.write_settings(FOREIGN)
+        before = self.files_tree()
+        real_cli = install.run_cli
+
+        def failing(hooks_dir, *args):
+            if args[:2] == ("exclude", "add"):
+                return 2, "", "refused: simulated"
+            return real_cli(hooks_dir, *args)
+
+        with mock.patch.object(install, "run_cli", failing):
+            code = self.run_main("--yes", "--parts", "logging,guard,jvm", "--exclude", "D:/work/client-a")
+        self.assertEqual(1, code)
+        self.assertEqual(before, self.files_tree())
+        self.assertIn("rolled back", self.output())
+
+    def test_refusals(self):
+        before = tree(self.claude)
+        with mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(self.fake.root / "elsewhere")}):
+            self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
+        with mock.patch.object(install, "in_venv", lambda: True):
+            self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
+        with mock.patch.object(install.sys, "executable", "C:/it's/python.exe"):
+            self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
+        self.assertEqual(before, tree(self.claude))
+
+    def test_data_dir_override_refuses_logging(self):
+        """Exclusions go to ~/.claude/agent-stack; with AGENT_STACK_DATA the hooks may read elsewhere."""
+        other = (self.fake.root / "otherdata").as_posix()
+        self.write_settings({"env": {"AGENT_STACK_DATA": other}})
+        before = tree(self.claude)
+        self.assertEqual(1, self.run_main("--yes", "--parts", "logging", "--exclude", "D:/work/client-a"))
+        self.assertEqual(1, self.run_main("--yes", "--parts", "logging", "--no-exclude"), "first logging install")
+        self.assertEqual(0, self.run_main("--dry-run", "--parts", "logging", "--exclude", "D:/work/client-a"))
+        self.assertIn("AGENT_STACK_DATA is set", self.output())
+        self.assertEqual(before, tree(self.claude))
+        self.write_settings({})
+        before = tree(self.claude)
+        with mock.patch.dict("os.environ", {"AGENT_STACK_DATA": other}):
+            self.assertEqual(1, self.run_main("--yes", "--parts", "logging", "--no-exclude"))
+            self.assertEqual(before, tree(self.claude))
+            self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), "no logging: not affected")
+
+    def test_claude_not_looked_up_in_current_folder(self):
+        planted = self.fake.root / "cwd"
+        planted.mkdir()
+        (planted / "claude.cmd").write_text("@echo 9.9.9\r\n", encoding="utf-8")
+        old = Path.cwd()
+        os.chdir(planted)
+        try:
+            with mock.patch.dict("os.environ", {"PATH": "", "PATHEXT": ".CMD;.EXE"}):
+                os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+                self.assertIsNone(install.find_on_path("claude"))
+            with mock.patch.dict("os.environ", {"PATH": str(planted), "PATHEXT": ".CMD"}):
+                self.assertEqual(str(planted / "claude.CMD").casefold(), install.find_on_path("claude").casefold())
+        finally:
+            os.chdir(old)
+
+    def test_legacy_hooks_need_separate_confirmation(self):
+        legacy = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "powershell -File C:/x/ai-log-response.ps1"}]}]}}
+        self.write_settings(legacy)
+        before = tree(self.claude)
+        self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
+        self.assertEqual(3, self.run_main("--parts", "guard", answers=Answers("n")))
+        self.assertEqual(before, tree(self.claude))
+        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("y", "yes")), self.output())
+        self.assertIn("ai-log-response.ps1", json.dumps(st.load(self.settings_path)), "never removed by the installer")
+
+    def test_old_claude_code_warns_before_analysts(self):
+        before = tree(self.claude)
+        with mock.patch.object(install, "claude_version", lambda: (2, 1, 100)):
+            self.assertEqual(1, self.run_main("--yes", "--parts", "logging", "--no-exclude"))
+            self.assertEqual(0, self.run_main("--yes", "--parts", "guard,jvm"), "no analysts: no warning")
+        with mock.patch.object(install, "claude_version", lambda: None):
+            self.assertEqual(0, self.run_main("--dry-run", "--parts", "logging"))
+            self.assertIn("could not determine", self.output())
+        self.assertNotEqual(before, tree(self.claude))
+
+    def test_no_logging_marks_setup_done_and_late_logging_resets(self):
+        self.assertEqual(0, self.run_main("--yes", "--parts", "jvm"), self.output())
+        flag = self.claude / "agent-stack" / "setup-done"
+        self.assertTrue(flag.is_file())
+        events = []
+        real_cli = install.run_cli
+
+        def cli(hooks_dir, *args):
+            events.append(args)
+            return real_cli(hooks_dir, *args)
+
+        with mock.patch.object(install, "run_cli", cli):
+            self.assertEqual(0, self.run_main("--yes", "--parts", "jvm,logging", "--no-exclude"), self.output())
+        self.assertLess(events.index(("setup", "reset")), events.index(("setup", "done")))
+        self.assertTrue(flag.is_file())
+
+    def test_uninstall_end_to_end(self):
+        self.write_settings(FOREIGN)
+        original_settings = st.load(self.settings_path)
+        own = self.claude / "agents" / "git-repo-maintainer.md"
+        own.parent.mkdir(exist_ok=True)
+        own.write_text("my own agent\n", encoding="utf-8")
+        self.assertEqual(0, self.run_main("--yes", "--parts", ALL, "--no-exclude", "--on-conflict", "replace"),
+                         self.output())
+        self.assertNotEqual("my own agent\n", own.read_text(encoding="utf-8"))
+        log = self.claude / "agent-stack" / "ai-log" / "demo-abc123" / "2026-01-01.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text("{}\n", encoding="utf-8")
+        self.assertEqual(3, self.run_main("--uninstall", answers=Answers("no")))
+        self.assertEqual(0, self.run_main("--uninstall", "--yes"), self.output())
+        self.assertEqual(original_settings, st.load(self.settings_path))
+        self.assertEqual("my own agent\n", own.read_text(encoding="utf-8"))
+        self.assertTrue(log.is_file(), "logs are kept")
+        self.assertFalse((self.claude / "agent-stack" / "install-manifest.json").exists())
+        self.assertFalse((self.claude / "agent-stack" / "hooks").exists())
+        left = sorted(p.relative_to(self.claude).as_posix() for p in self.claude.rglob("*") if p.is_file())
+        left = [p for p in left if not p.startswith(("settings.json", "agent-stack/"))]
+        self.assertEqual(["agents/git-repo-maintainer.md"], left)
+        self.assertIn("ai-log", self.output())
+        self.assertEqual(1, self.run_main("--uninstall", "--yes"), "nothing left to uninstall")
+
+
+class CyrillicHomeTests(CliTestCase):
+    home_name = "Тест User"
+
+    def test_path_with_space_and_cyrillic_home(self):
+        self.assertEqual(0, self.run_main("--yes", "--parts", "logging,guard", "--no-exclude"), self.output())
+        data = st.load(self.settings_path)
+        command = data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+        self.assertIn("Тест User", command)
+        project = self.fake.root / "demo project"
+        (project / ".git").mkdir(parents=True)
+        payload = {"session_id": "00000000-0000-4000-8000-000000000001", "cwd": str(project),
+                   "hook_event_name": "UserPromptSubmit", "prompt": "hello synthetic prompt"}
+        result = subprocess.run(command, shell=True, input=json.dumps(payload).encode("utf-8"),
+                                capture_output=True, cwd=project, timeout=60)
+        self.assertEqual(0, result.returncode, result.stderr)
+        logs = list((self.claude / "agent-stack" / "ai-log").rglob("*.jsonl"))
+        self.assertEqual(1, len(logs), result.stderr)
+        self.assertIn("hello synthetic prompt", logs[0].read_text(encoding="utf-8"))
+        guard = data["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        probe = {"session_id": payload["session_id"], "cwd": str(project), "hook_event_name": "PreToolUse",
+                 "tool_name": "Bash", "tool_input": {"command": "git status"}}
+        result = subprocess.run(guard, shell=True, input=json.dumps(probe).encode("utf-8"),
+                                capture_output=True, cwd=project, timeout=60)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+
+class GuardOnlyInstallTests(CliTestCase):
+    """An install with only `guard` gives a working explain_guard hook from the installed tree."""
+
+    home_name = "Тест User"
+
+    def run_hook(self, command, payload, cwd):
+        result = subprocess.run(command, shell=True, input=json.dumps(payload).encode("utf-8"),
+                                capture_output=True, cwd=cwd, timeout=60)
+        self.assertEqual((0, b""), (result.returncode, result.stderr))
+        return json.loads(result.stdout) if result.stdout.strip() else None
+
+    def test_explain_guard_runs_from_installed_tree(self):
+        self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
+        installed = self.claude / "agent-stack" / "hooks" / "explain_guard.py"
+        self.assertTrue(installed.is_file())
+        self.assertEqual((self.repo / "common" / "hooks" / "explain_guard.py").read_bytes(), installed.read_bytes())
+        self.assertFalse((self.claude / "agent-stack" / "hooks" / "agent_stack_common.py").exists(),
+                         "standalone: the guard part needs no shared module")
+        groups = st.load(self.settings_path)["hooks"]["PermissionRequest"]
+        self.assertEqual(1, len(groups))
+        self.assertEqual("Bash|PowerShell|Monitor", groups[0]["matcher"])
+        command = groups[0]["hooks"][0]["command"]
+        self.assertIn(installed.as_posix(), command)
+        project = self.fake.root / "demo project"
+        project.mkdir()
+        probe = {"session_id": "00000000-0000-4000-8000-000000000002", "cwd": str(project),
+                 "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+                 "tool_input": {"command": "git status", "description": "status"},
+                 "agent_id": "agent-demo-0001", "agent_type": "demo-agent"}
+        out = self.run_hook(command, probe, project)
+        self.assertEqual("deny", out["hookSpecificOutput"]["decision"]["behavior"])
+        counters = list((self.claude / "agent-stack" / "state" / "explain").glob("*.count"))
+        self.assertEqual(1, len(counters), "state is written inside the fake home")
+        main_session = {k: v for k, v in probe.items() if k not in ("agent_id", "agent_type")}
+        self.assertIsNone(self.run_hook(command, main_session, project))
+        probe["tool_input"]["description"] = "shows the repository state | needed to check for changes"
+        self.assertIsNone(self.run_hook(command, probe, project))
+
+
+if __name__ == "__main__":
+    unittest.main()

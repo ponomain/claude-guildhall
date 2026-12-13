@@ -592,4 +592,11 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    # A piped stdout uses the ANSI code page on Windows (e.g. cp1251), which cannot encode every path
+    # character; print UTF-8 instead of crashing (same as retro_digest.py).
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
     sys.exit(main(sys.argv[1:]))

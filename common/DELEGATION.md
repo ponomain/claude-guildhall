@@ -18,6 +18,7 @@ Applies to the main session and to every command that starts agents.
 Agent: <subagent type>
 Model: <model, or "inherited">
 Task: <what it must do, 1-3 lines>
+Commands: <commands it is expected to run and why, or "none">
 May touch: <files/folders it may read or change>
 Must not: <files, actions and scope that are forbidden>
 Will report: <what comes back, and in what form>
@@ -25,6 +26,10 @@ Launch? (yes / no)
 ```
 
 Write it in the user's language; keep paths and identifiers as is.
+
+## Every brief must require
+
+Fill the `description` of every Bash, PowerShell and Monitor call as `what it does | why the task needs it`, in the user's language, saying whether it changes anything, e.g. `lists changed files, changes nothing | needed to scope the review`. With the `guard` part, a hook checks for ` | ` with at least 10 characters on each side.
 
 ## Approval comes only from the user
 

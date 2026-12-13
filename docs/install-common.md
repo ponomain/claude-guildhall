@@ -2,6 +2,8 @@
 
 Documentation only. Nothing here runs automatically. You run every command yourself, one at a time. No step asks an agent to edit your live settings: you make or approve every change.
 
+This is the manual path. `install.py` in the repository root automates most of it (see the README); use one of the two. `py install.py --uninstall` removes only what the installer installed; for a manual install use Step 12.
+
 Placeholders: `<CLAUDE_HOME>` = your user-level `.claude` folder (`$env:USERPROFILE\.claude`); `<STACK_DIR>` = the downloaded repository folder; `<PY>` = full path to a Python 3.12 `python.exe`; `<HOOKS_DIR>` = `<CLAUDE_HOME>/agent-stack/hooks`; `<DELEGATION>` = `<CLAUDE_HOME>/agent-stack/DELEGATION.md` (the launch rules, copied into the data folder `<DATA_DIR>` in Step 6).
 
 **Forward slashes everywhere you substitute `<PY>`, `<HOOKS_DIR>` or `<DELEGATION>`** (installed commands, agent, `settings.json`), e.g. `C:/Users/you/AppData/Local/Programs/Python/Python312/python.exe` and `C:/Users/you/.claude/agent-stack/hooks`. No quotes inside the values and no `'` in the paths. Backslashes break in Git Bash and in YAML double-quoted strings. Spaces are fine: the files wrap the tokens in single quotes. When you run a tool by hand:
@@ -11,10 +13,10 @@ Placeholders: `<CLAUDE_HOME>` = your user-level `.claude` folder (`$env:USERPROF
 
 ## 1. Overview and what is stored where
 
-The common layer adds hooks that log your prompts and subagent runs, a guard that asks before GitHub writes, the commands `/jvm`, `/local-ai`, `/retro-review`, `/privacy` (privacy controls, Step 11), and the agent `retro-analyst`.
+The common layer adds hooks that log your prompts and subagent runs, a guard that asks before GitHub writes, a hook that makes subagents explain commands (Step 8), the commands `/guildhall` (help), `/jvm`, `/local-ai`, `/retro-review`, `/privacy` (privacy controls, Step 11), and the agent `retro-analyst`.
 
 - `<CLAUDE_HOME>\agent-stack\` holds the hooks (`hooks\`) and all data (`<DATA_DIR>`):
-  - `ai-log\`: your prompts, one JSONL file per project and day. `worklog\`: one row per finished subagent run. `state\`: per-project stack state. `state\inbox\`: short-lived text files the `/jvm` and `/local-ai` commands write notes into; each is deleted when read.
+  - `ai-log\`: your prompts, one JSONL file per project and day. `worklog\`: one row per finished subagent run. `state\`: per-project stack state. `state\inbox\`: short-lived text files the `/jvm` and `/local-ai` commands write notes into; each is deleted when read. `state\explain\`: one refusal counter per subagent for the command-explanation hook (a number, no command text).
   - `reports\`, `retro\`: retro reports and digests (like `state\`, they keep short prompt excerpts). `reviewed.json`: what was already reviewed.
   - `errors.log`: hook errors (class and place only). `OFF`: kill-switch file. `ai-log-exclude.txt`: excluded project roots. `setup-done`: marks the first-run question answered (Step 5).
   - `usage\`: only with the optional token accounting (Step 14): per-session token numbers, the `/token-review` digest, advice reports and decisions.
@@ -66,6 +68,12 @@ Copy-Item -Recurse "<STACK_DIR>\common\hooks\github_guard" "<HOOKS_DIR>/github_g
 
 Copies the guard folder (`github_guard.py`, `README.md`, `tests\`); undo by deleting it. If it already exists, delete it first, or the copy nests inside it.
 
+```powershell
+Copy-Item "<STACK_DIR>\common\hooks\explain_guard.py" "<HOOKS_DIR>/"
+```
+
+Copies the command-explanation hook (one standalone file) into `<CLAUDE_HOME>\agent-stack\hooks`; overwrites a same-named file; touches nothing else; undo by deleting it.
+
 ## 5. Exclude client and NDA projects (required, before first use)
 
 Logging starts once Step 8 is merged. First decide: **do you have client or NDA projects?** Run one `exclude add` per root folder (drive-letter path); if none, skip to the last command below. Details: `docs\privacy.md`.
@@ -99,6 +107,17 @@ Copy-Item "<STACK_DIR>\common\commands\jvm.md","<STACK_DIR>\common\commands\loca
 Adds four slash commands (`privacy.md` is `/privacy`); overwrites same-named files, so check for them first. Undo by deleting the four files.
 
 ```powershell
+Copy-Item "<STACK_DIR>\common\commands\guildhall.md" "<CLAUDE_HOME>\commands\"
+```
+
+Adds `/guildhall`, the help command; overwrites a same-named file; undo by deleting it. The file has per-part blocks between `<!-- part:X -->` and `<!-- /part -->` lines, which the installer filters. By hand, open the installed copy in an editor:
+
+- For a part you installed, delete only its two marker lines and keep the text.
+- For a part you did not install, delete the whole block, marker lines included.
+
+Parts: `logging` and `guard` are this guide (Steps 4 to 8), `tokens` is Step 14, `jvm` is `swap-in.md`, `local-ai` is `swap-in-local-ai.md`. The overview's lines about running `install.py` to turn off, update or uninstall apply to installer installs; after a manual install use this guide.
+
+```powershell
 Copy-Item "<STACK_DIR>\common\agents\retro-analyst.md" "<CLAUDE_HOME>\agents\"
 ```
 
@@ -124,12 +143,20 @@ First put your real forward-slash paths, without inner quotes, into `$PY`, `$HD`
 
 ## 8. Merge the hooks into `settings.json`
 
-Open `<STACK_DIR>\common\settings.example.json` and your `<CLAUDE_HOME>\settings.json` in an editor. Do **not** replace your file. Add the example entries to the existing array of each event (`UserPromptSubmit`, `SubagentStop`, `PreToolUse`), keeping every hook you already have. Leave out the `PreCompact` and `SessionEnd` entries unless you install token accounting (Step 14): without `usage_report.py` in `<HOOKS_DIR>` they fail on every compaction and session end. Skip the `_comment` key. Replace `<PY>` and `<HOOKS_DIR>` with real forward-slash paths (no doubling needed); keep the `\"` quotes around them. Check the result is valid JSON. Start a new session afterwards.
+Open `<STACK_DIR>\common\settings.example.json` and your `<CLAUDE_HOME>\settings.json` in an editor. Do **not** replace your file. Add the example entries to the existing array of each event (`UserPromptSubmit`, `SubagentStop`, `PreToolUse`, `PermissionRequest`; create an array that is missing), keeping every hook you already have. Leave out the `PreCompact` and `SessionEnd` entries unless you install token accounting (Step 14): without `usage_report.py` in `<HOOKS_DIR>` they fail on every compaction and session end. Skip the `_comment` key. Replace `<PY>` and `<HOOKS_DIR>` with real forward-slash paths (no doubling needed); keep the `\"` quotes around them. Check the result is valid JSON. Start a new session afterwards.
 
 Effects of the guard (`github_guard`):
 
 - **ask**: Claude Code shows a permission prompt even if the tool was allowed: `git push`, GitHub write commands (`gh pr create`, `gh api` with a write method, ...), GitHub MCP tools (matched case-insensitively), and edits of `settings.json`, the global `CLAUDE.md`, any hooks folder (including `<HOOKS_DIR>`) or `.github\workflows\`. Expect more prompts.
 - **deny**: a hard block: force-push and similar destructive pushes, and recursive deletes of a drive root, your home folder, `.claude` or a `.git` folder. Run those yourself if you mean them.
+
+The `PermissionRequest` entry of the command-explanation hook, inside `hooks`:
+
+```json
+"PermissionRequest": [{"matcher": "Bash|PowerShell|Monitor", "hooks": [{"type": "command", "command": "\"<PY>\" -I \"<HOOKS_DIR>/explain_guard.py\"", "timeout": 10}]}]
+```
+
+Effect: when a subagent's call is about to show you a permission prompt and its `description` is not `what it does | why the task needs it` (at least 10 characters on each side), the call is refused so the agent can add it. After 2 refusals of the same subagent you get the prompt with a notice. It never approves anything and ignores the main session. Turn it off with the environment variable `AGENT_STACK_EXPLAIN=off`. Details and [VERIFY] items: `docs\hook-schema.md`, section 5.
 
 ## 9. Optional: add the launch rule to your `CLAUDE.md`
 
@@ -219,7 +246,7 @@ Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`:
 ## 12. Rollback
 
 1. Remove the merged entries from `<CLAUDE_HOME>\settings.json`, or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
-2. Delete the copied files: `jvm.md`, `local-ai.md`, `retro-review.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 6 hook files plus `github_guard\` in `<HOOKS_DIR>`.
+2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `retro-review.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 6 hook files, `explain_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
 3. If you did Step 9, delete the pasted block from your `CLAUDE.md`. If you did Step 14, also follow its "Remove" part.
 4. Optionally delete the data or the whole `<CLAUDE_HOME>\agent-stack` folder (not recoverable).
 5. Start a new session.
@@ -229,6 +256,7 @@ Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`:
 - Field names of the `SubagentStop` and `SessionEnd` input are partly [VERIFY] (see `docs\hook-schema.md`). If a field is missing, the hook skips the row.
 - The `SessionEnd` time budget is about 1.5 s.
 - Files changed only through Bash or PowerShell are not in the worklog `files` list.
+- The command-explanation hook checks only that an explanation is present. [VERIFY] Not checked live: see `docs\hook-schema.md`, section 5.
 - If you have the legacy prompt-capture hooks, this install does not remove them; Step 3 is the only protection against them.
 
 ## 14. Optional: token accounting (`/token-review`)

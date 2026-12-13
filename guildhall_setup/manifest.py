@@ -1,0 +1,104 @@
+"""The install manifest: `<CLAUDE_HOME>/agent-stack/install-manifest.json`.
+
+It lists the installed parts, every installed file with the SHA-256 of what was written, the hook
+entries this installer owns in settings.json, and backups of files it replaced. Update and
+uninstall touch only what it lists. Because uninstall deletes the listed files, `load` validates
+every path: a destination must be a plain relative path under one of the folders the installer
+writes to (no `..`, no drive, no backslash), and a backup must lie under `agent-stack/backup/`.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from .parts import PART_NAMES
+from .settings import HookEntry, SettingsError, dumps, write_bytes_atomic
+
+VERSION = 1
+MANIFEST = "agent-stack/install-manifest.json"
+ROOTS = ("agents", "skills", "commands", "agent-stack", "jvm-backend", "local-ai")
+_SEGMENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_. -]*$")
+_SHA = re.compile(r"^[0-9a-f]{64}$")
+
+
+class ManifestError(ValueError):
+    """The manifest is unreadable or lists a path the installer would never write."""
+
+
+@dataclass
+class Manifest:
+    version: int = VERSION
+    parts: list[str] = field(default_factory=list)
+    files: dict[str, str] = field(default_factory=dict)
+    hooks: list[dict] = field(default_factory=list)
+    backups: dict[str, str] = field(default_factory=dict)
+
+    def hook_entries(self) -> list[HookEntry]:
+        return [HookEntry.from_dict(h) for h in self.hooks]
+
+
+def manifest_path(claude_home: Path) -> Path:
+    return claude_home / MANIFEST
+
+
+def check_dest(dest: str) -> None:
+    parts = dest.split("/")
+    if (not dest or "\\" in dest or ":" in dest or len(parts) < 2 or parts[0] not in ROOTS
+            or not all(_SEGMENT.match(p) and not p.endswith((".", " ")) for p in parts)):
+        raise ManifestError(f"not an installable destination: {dest!r}")
+
+
+def _check_backup(rel: str) -> None:
+    check_dest(rel)
+    if not rel.startswith("agent-stack/backup/"):
+        raise ManifestError(f"backup outside agent-stack/backup: {rel!r}")
+
+
+def validate(m: Manifest) -> None:
+    if m.version != VERSION:
+        raise ManifestError(f"unsupported manifest version {m.version}")
+    unknown = set(m.parts) - set(PART_NAMES)
+    if unknown:
+        raise ManifestError(f"unknown part(s) in the manifest: {', '.join(sorted(unknown))}")
+    for dest, sha in m.files.items():
+        check_dest(dest)
+        if not isinstance(sha, str) or not _SHA.match(sha):
+            raise ManifestError(f"bad checksum for {dest}")
+    for dest, rel in m.backups.items():
+        check_dest(dest)
+        _check_backup(rel)
+    try:
+        m.hook_entries()
+    except SettingsError as exc:
+        raise ManifestError(str(exc)) from None
+
+
+def load(claude_home: Path) -> Manifest | None:
+    path = manifest_path(claude_home)
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ManifestError(f"cannot read the manifest ({type(exc).__name__})") from None
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+        m = Manifest(int(data["version"]), [str(p) for p in data["parts"]], dict(data["files"]),
+                     list(data["hooks"]), dict(data["backups"]))
+    except (UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
+        raise ManifestError(f"the manifest is damaged ({type(exc).__name__})") from None
+    validate(m)
+    return m
+
+
+def to_bytes(m: Manifest) -> bytes:
+    validate(m)
+    return dumps(asdict(m))
+
+
+def save(claude_home: Path, m: Manifest) -> None:
+    path = manifest_path(claude_home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_bytes_atomic(path, to_bytes(m))

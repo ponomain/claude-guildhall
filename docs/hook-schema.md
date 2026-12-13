@@ -63,7 +63,7 @@ permission_mode, agent_id and agent_type (only inside a subagent or with
 
 ## 3. Design consequences
 
-- Hooks print nothing and exit 0.
+- Hooks print nothing and exit 0 (exception: the decision or notice of section 5).
 - If the stop event gives no transcript path, derive the subagent path as
   `<dir of transcript_path>\<session_id>\subagents\agent-<agent_id>.jsonl`
   (+ `.meta.json`) [VERIFY].
@@ -84,3 +84,38 @@ Stdin (JSON, at most 1 MB):
 | `cwd` | Only checked against the exclude list; never stored. |
 
 Transcript keys read (main and `<session>\subagents\agent-*.jsonl`): `type`, `timestamp`, `cwd` (exclude check only), `message.model`, `message.id` / `requestId` / `uuid` (de-duplication), `message.usage` (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `cache_creation.ephemeral_5m_input_tokens` / `ephemeral_1h_input_tokens`), `tool_use` `id` and `name` (plus `input.file_path` for `Read`, reduced to parent folder + base name), `tool_result` `tool_use_id` and content length, `system`/`compact_boundary` `compactMetadata.trigger` / `preTokens`, `cost-state` (`sessionId`, `startTime`, `modelUsage`), `derived-from` (`sessions[].id`, `via`). Subagent `.meta.json`: `agentType`, `description` (source of `[wl:...]` tags), `model`.
+
+## 5. Command-explanation hook (`explain_guard.py`, PermissionRequest)
+
+Registered with matcher `Bash|PowerShell|Monitor`, timeout 10 s; meant to run only when a permission prompt is about to be shown. This section describes what the script does. Not checked live in Claude Code:
+
+- [VERIFY] `PermissionRequest` fires for background subagents in the desktop app, and the denial reaches them.
+- [VERIFY] The `agent_id` format. The script accepts `^[A-Za-z0-9_-]{1,64}$`; with any other value it does nothing.
+- [VERIFY] Monitor input carries a `description`. If it does not, a subagent's Monitor prompt counts as unexplained and cannot be fixed by a retry.
+- [VERIFY] Whether a main session started with `--agent` sends `agent_id` (section 1). If it does, the script treats it as a subagent.
+
+Stdin (UTF-8 JSON, a byte-order mark is accepted, at most 1,000,000 bytes). Only these fields are read; the command text is not:
+
+| Field | Use |
+|---|---|
+| `hook_event_name` | Must be `PermissionRequest`. |
+| `agent_id` | Absent means the main session: no output. |
+| `tool_name` | `Bash`, `PowerShell` or `Monitor`. |
+| `tool_input.description` | Explained if it is a string with a `\|` that has at least 10 characters on each side, not counting leading and trailing spaces. |
+| `agent_type` | Only named in the notice; `unknown` if it does not match `^[A-Za-z0-9_.:-]{1,64}$`. |
+
+Output. An unexplained call of a subagent is denied, up to 2 times per `agent_id` (one count over all its commands):
+
+```json
+{"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "deny", "message": "<asks for the format, with an example>"}}}
+```
+
+After that there is no decision, only a notice, so the prompt is shown:
+
+```json
+{"systemMessage": "explain_guard: subagent '<agent_type>' did not explain this command after 2 requests; check the command before approving it."}
+```
+
+- It never answers `allow`, and the script always exits 0. If the file is missing, Python itself exits 2, so remove the settings entry before deleting the file.
+- No output: main session, explained call, `AGENT_STACK_EXPLAIN=off`, bad or oversized input, and any error (state unreadable or unwritable, a link in the state path). The count is written before a denial is printed; if it cannot be written, nothing is denied.
+- Stored: `<DATA_DIR>\state\explain\<hash>.count` (hash = first 32 hex characters of the SHA-256 of `agent_id`), holding only the number of denials. No command, description or agent type. Counter files older than 7 days are deleted when the hook next writes one. `<DATA_DIR>` follows the same rule as for the other hooks. `/privacy off` and the exclude list do not affect this hook.
