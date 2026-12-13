@@ -72,9 +72,8 @@ Answering no to an installed part removes it. Uninstall keeps your logs, reports
 
 ## More
 
-- Installer details and manual install of hooks and commands: [docs/install-common.md](docs/install-common.md)
-- Manual install of agents and skills: [JVM](docs/swap-in.md), [local-AI](docs/swap-in-local-ai.md). These guides overwrite same-named files, so back up first.
-- Replacing your own token accounting: [docs/swap-in-usage.md](docs/swap-in-usage.md)
+- Installer details, manual install of hooks and commands: [docs/install-common.md](docs/install-common.md)
+- Manual install of agents and skills, which overwrites same-named files (back up first): [JVM](docs/swap-in.md), [local-AI](docs/swap-in-local-ai.md)
 - Optional plugins and external skills: [docs/plugins.md](docs/plugins.md)
 - Tests and what has been verified: [docs/development.md](docs/development.md). The tests and checkers do not show that the agents give good results.
 

@@ -22,7 +22,8 @@ The checker takes an optional `--private DIR` (or the variable `AGENT_STACK_PRIV
 - Tested on Windows only. macOS and Linux have not been tried.
 - The slash commands run their scripts with the Bash tool. They were not tried without Git Bash.
 - The tests and checkers cover the Python scripts and the form of the agent and skill files, not the quality of the agents' results.
-- Local-AI agents: the security-auditor, release-engineer and performance-engineer roles passed [dry runs](dry-runs/p3.md). A general-purpose agent followed their definition files instead of the installed agents, with no GPU and no network.
+- Local-AI agents: the security-auditor, release-engineer and performance-engineer roles each passed one dry run on a throwaway stdlib-only Python project: an audit of a project with an injected instruction in a docs file (treated as data and reported), a plan-only release review (NO-GO, no sign-off self-certified), and a measure-profile-fix-re-measure pass. No run changed a project file (checked by SHA-256 hashes).
+- In those runs a general-purpose agent followed the definition files instead of the installed agents, with no GPU and no network.
 - The repository holds no record of such runs for the JVM agents.
 - The tests start the hook scripts as an argument list without a shell, not through Claude Code itself.
 - Parts of the command-explanation hook's behaviour inside Claude Code are not checked live: [hook schema, section 5](hook-schema.md#5-command-explanation-hook-explain_guardpy-permissionrequest).

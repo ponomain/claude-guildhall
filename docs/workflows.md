@@ -94,13 +94,11 @@ flowchart TD
   P -->|"yes"| PU["Push"]
 ```
 
-1. You type `/jvm add an endpoint that returns one order`. On first run the session first asks which client or NDA folders must not be logged. It then shows any saved notes and asks you to confirm the task.
-2. It announces `jvm-engineer` (model, task, files it may touch). You answer `yes`. Every later launch, including a second run of the same agent, is announced and approved the same way.
-3. In `commercial` mode, on a foreign or legacy codebase, the agent asks you before the first build or test run.
-4. A build-file or dependency change is explained first and needs your approval. A new dependency is proposed together with its license.
-5. The reports flag any breaking change to the REST contract, and state the feature flag and rollback path for the behavior change.
-6. If you want the access rules checked, ask for `jvm-security-auditor` ("is this endpoint protected?") before the commit.
-7. You approve each commit separately (its files and message). A push needs its own approval, and so does a pull request, which is opened only as a draft.
+On first run, `/jvm` asks which client or NDA folders must not be logged before it shows saved notes. Each launch announcement, including a second run of the same agent, names the model, the task and the files the agent may touch. In `commercial` mode, on a foreign or legacy codebase, the agent asks you before the first build or test run.
+
+A build-file or dependency change is explained before you approve it, and a new dependency is proposed together with its license. The reports flag any breaking change to the REST contract, and state the feature flag and rollback path for the behavior change. To have the access rules checked, ask for `jvm-security-auditor` ("is this endpoint protected?") before the commit.
+
+You approve each commit with its files and message. A pull request needs its own approval and is opened only as a draft.
 
 The names and ideas of the JVM skills were inspired by the Everything Claude Code (ECC) project; their text was written anew.
 
@@ -187,13 +185,9 @@ flowchart TD
   P -->|"yes"| PU["Push"]
 ```
 
-1. You type `/local-ai add .m4a as an input format`, then confirm the task.
-2. You answer `yes` to the announced launch of the tech lead. If the format needs a new package or a version change, you are told what changes and why, and approve it before anything is installed.
-3. You approve the QA launch. It tries inputs such as an empty file, a wrong extension, a truncated header and a non-ASCII file name, and writes tests for them.
-4. You approve the security launch. It applies contained fixes itself and hands structural ones to the tech lead.
-5. You approve the performance launch. It measures speed and VRAM use with the new format against the project's limits.
-6. Depending on what changed, you may be offered further launches: `local-ai-app-i18n-engineer` for new user-facing strings, `local-ai-app-ux-designer` for a new error message or file dialog, `local-ai-app-systems-engineer` if the code now starts an external program, and `local-ai-app-repo-maintainer` if the README's list of supported formats is now wrong.
-7. A commit happens only if you ask for it. A commit and a push each need your approval.
+A new package or version change is explained (what changes and why) before anything is installed. QA tries inputs such as an empty file, a wrong extension, a truncated header and a non-ASCII file name, and writes tests for them. The security auditor applies contained fixes itself, and the performance engineer measures against the project's limits.
+
+Depending on what changed, you may be offered further launches: `local-ai-app-i18n-engineer` for new user-facing strings, `local-ai-app-ux-designer` for a new error message or file dialog, `local-ai-app-systems-engineer` if the code now starts an external program, and `local-ai-app-repo-maintainer` if the README's list of supported formats is now wrong.
 
 ## common
 
@@ -220,13 +214,7 @@ flowchart TD
   F --> MK["Review mark moves, only if you gave no period"]
 ```
 
-1. You type `/retro-review`, or give a period such as `/retro-review 7d`.
-2. The session runs the digest script and does not read the digest itself.
-3. You approve the launch of `retro-analyst`.
-4. The session checks that the read barrier worked, then shows the report path and the advice.
-5. You decide on each item. Nothing is applied: the command never edits agents, skills, commands or `CLAUDE.md`.
-
-The digest and report are stored on your machine, but what the session and the analyst read goes to the model like other session content.
+You can give a period, such as `/retro-review 7d`. The main session runs the digest script without reading the digest itself, and shows the report path with the advice. Nothing is applied: the command never edits agents, skills, commands or `CLAUDE.md`. What the analyst reads still goes to the model: see [privacy.md](privacy.md).
 
 `/token-review` follows the same pattern for token spend: `token_digest.py`, then `token-analyst` behind the `advice_guard` barrier, then your decisions. It needs the token accounting part.
 

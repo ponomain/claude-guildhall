@@ -1,10 +1,8 @@
-# Hook and transcript schema notes (P2 hooks)
+# Hook and transcript schema notes
 
-Facts the P2 hooks rely on. Marked CONFIRMED unless tagged [VERIFY].
-Docs pages were partly read as summaries: re-check exact field names
-against the full hooks page before relying on them.
+Facts the stack's hooks rely on. Confirmed unless tagged [VERIFY].
 
-## 1. Hook events (Claude Code 2.1.263; vX+ items may be newer)
+## 1. Hook events (an item tagged vX+ needs Claude Code X or later)
 
 Common stdin fields (all events): session_id, transcript_path (written
 asynchronously, may lag the current turn), cwd, hook_event_name, prompt_id,
@@ -17,21 +15,19 @@ permission_mode, agent_id and agent_type (only inside a subagent or with
 | Stop | Fires when Claude finishes responding. Extra `last_assistant_message`. Exit 2 keeps Claude working. |
 | SubagentStop | Fires when a subagent finishes. Extra `agent_id`, `agent_type`. A field with the subagent transcript path: [VERIFY] (not confirmed). |
 | SessionStart | `source` = startup / resume / clear / compact / fork. |
-| SessionEnd | Matcher values: clear, resume, logout, prompt_input_exit, other. Stdin field names [VERIFY]. Hooks share a ~1.5 s budget: session-end work must be tiny. |
+| SessionEnd | Matcher values: clear, resume, logout, prompt_input_exit, other. Stdin field names [VERIFY]. Hooks share a budget of about 1.5 s [VERIFY]: session-end work must be tiny. |
 | PreCompact | Trigger manual or auto. Other stdin fields [VERIFY]. |
 
 - Whether session_id changes on /clear or /compact: [VERIFY].
-- Observed in a hook log during development: SessionEnd with reason `other`
-  and PreCompact with `auto` / `manual` are delivered.
+- SessionEnd with reason `other` and PreCompact with `auto` / `manual` are
+  delivered.
 - Exit codes: 0 success; 2 blocking error on events that allow blocking;
   any other code = non-blocking error (action proceeds).
   `onFailure: "block"` exists from v2.1.295+ (documented to cover spawn
-  failure, an exit code other than 0/2, timeout and invalid output). The
-  installer writes it only on the github_guard `Bash|PowerShell|Monitor` and
-  GitHub MCP entries, and only when `claude --version` is 2.1.295 or newer:
-  whether an older version rejects the unknown key in `settings.json` (and
-  so drops every hook) is [VERIFY]. It runs the installed guard once with a
-  harmless PreToolUse input before connecting anything.
+  failure, an exit code other than 0/2, timeout and invalid output).
+  Whether an older version rejects the unknown key in `settings.json` (and
+  so drops every hook) is [VERIFY]. Where the installer writes it:
+  [install-common.md](install-common.md#the-installer-installpy).
 - Project `env` blocks: a project's `.claude/settings.json` `env` reaches the
   hooks' environment, so the hooks honour `AGENT_STACK_DATA` only when the
   user's `~/.claude/agent-stack/data-dir.txt` lists it. Not defended: a
@@ -48,8 +44,7 @@ permission_mode, agent_id and agent_type (only inside a subagent or with
 - Every hook of this stack is exec form: `"command": "<PY>"`, `"args":
   ["-I", "<HOOKS_DIR>/<script>.py", ...]` in `settings.json`, and the same
   shape in the analysts' frontmatter. Tokens are replaced as plain text, no
-  quotes inside elements. The installer refuses to connect hooks on Claude
-  Code below 2.1.139 and replaces its own older shell-form entries in place.
+  quotes inside elements.
 - Agent frontmatter hooks (`hooks:` in .claude/agents/*.md): supported events
   PreToolUse, PostToolUse, Stop (converted to SubagentStop). Project-agent
   hooks are skipped until the folder is trusted. Plugin subagents ignore
@@ -63,8 +58,7 @@ permission_mode, agent_id and agent_type (only inside a subagent or with
 - Main transcript: `<CLAUDE_HOME>\projects\<project-folder>\<sessionId>.jsonl`.
 - Subagents: `<sessionId>\subagents\agent-<agentId>.jsonl`, sibling
   `agent-<agentId>.meta.json` (often also `.prefix.json`). Not every
-  transcript has a meta file (about 345 metas for 380 transcripts); old
-  metas are smaller.
+  transcript has a meta file; old metas are smaller.
 - meta.json keys: agentType, description (the only reliable source of the
   `[wl:...]` tag), toolUseId (equals the `id` of the Agent tool_use in the
   main transcript), spawnDepth, model, finished (bool, absent in old metas),
@@ -111,7 +105,7 @@ Transcript keys read (main and `<session>\subagents\agent-*.jsonl`): `type`, `ti
 
 ## 5. Command-explanation hook (`explain_guard.py`, PermissionRequest)
 
-Registered with matcher `Bash|PowerShell|Monitor`, timeout 10 s; meant to run only when a permission prompt is about to be shown. This section describes what the script does. Not checked live in Claude Code:
+Registered with matcher `Bash|PowerShell|Monitor`, timeout 10 s; meant to run only when a permission prompt is about to be shown. Not checked live in Claude Code:
 
 - [VERIFY] `PermissionRequest` fires for background subagents in the desktop app, and the denial reaches them.
 - [VERIFY] The `agent_id` format. The script accepts `^[A-Za-z0-9_-]{1,64}$`; with any other value it does nothing.

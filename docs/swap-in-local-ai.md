@@ -1,8 +1,8 @@
 # Swap-in: replacing your existing local-ai agents with the generic local-ai pack
 
-Documentation only. Nothing here runs automatically. You run every command yourself, one at a time.
+Nothing here runs automatically. You run every command yourself, one at a time.
 
-This pack has 9 agents, 15 skills and one shared rules file, all in `<STACK_DIR>\local-ai`. The common layer (logging, guard, commands such as `/local-ai`) is a separate install: see `docs\install-common.md` ("Install: the common layer"). This file does not cover it and makes no claim about it.
+This pack has 9 agents, 15 skills and one shared rules file, all in `<STACK_DIR>\local-ai`. The common layer (logging, guard, commands such as `/local-ai`) is a separate install: [install-common.md](install-common.md).
 
 Placeholders (replace before running):
 
@@ -19,8 +19,6 @@ Placeholders (replace before running):
 - **The 9 agents have the same names as the agents of an existing local-ai stack. Installing them overwrites any file of the same name in `<AGENTS_DIR>`, with no prompt.** Do the backup in Step 0 first, and do not skip the check at the end of it.
 - Read this whole file before running anything.
 - Close running Claude Code sessions. Agent lists load at session start.
-- If you chose user-level, the new agents replace the old ones for every session on this machine. If you chose project-level, only that project changes.
-- Every command below is explained in one sentence: what it changes, what it does not touch, how to undo it.
 
 ## 2. Step 0: back up
 
@@ -100,13 +98,13 @@ The 9 files:
 8. `local-ai-app-i18n-engineer.md`
 9. `local-ai-app-repo-maintainer.md`
 
-The names are unchanged, so references to these agents in your notes and scripts keep working and no rename step is needed. If you keep customisations in an old agent file, port them from `<BACKUP_DIR>\agents` by hand now: the backup is the only copy of your old text.
+The names are unchanged, so references to these agents in your notes and scripts keep working. If you keep customisations in an old agent file, port them from `<BACKUP_DIR>\agents` by hand now: the backup is the only copy of your old text.
 
 Start a new session and run `/agents`. Continue only if all 9 agents are listed.
 
 ## 5. Step 3: install the skills
 
-The pack has 15 skills, each a folder with one `SKILL.md`: `ai-app-security`, `ai-designer`, `appsec-code-audit`, `cli-tool-distribution`, `community-config-trust`, `desktop-app-security`, `hardware-dependent-testing`, `local-ai-app-gui`, `local-ai-app-packaging`, `local-ai-runtime`, `local-biometric-data`, `model-output-quality`, `oss-community-maintenance`, `oss-licensing`, `oss-repo-launch`.
+Each of the 15 skills is a folder with one `SKILL.md`.
 
 ```powershell
 Get-ChildItem "<STACK_DIR>\local-ai\skills" -Directory | ForEach-Object { "$($_.Name): exists=$(Test-Path "<SKILLS_DIR>\$($_.Name)")" }
@@ -126,7 +124,7 @@ Copy-Item -Recurse "<STACK_DIR>\local-ai\skills\ai-app-security" "<SKILLS_DIR>\a
 
 Installs one skill folder; touches no other skill; undo by deleting `<SKILLS_DIR>\ai-app-security`. Repeat for each skill you decided to install. If the target folder already exists, delete it first (your copy is in the backup), or `Copy-Item` nests the copy inside it.
 
-External skills: two skills are mentioned as optional by shipped files but are **not shipped** here: `frontend-design` (referenced by `ai-designer`) and `engineering:documentation` (referenced by `local-ai-app-repo-maintainer`). See `docs\plugins.md`. Installing either is a separate, explicit decision. The pack works without them.
+Two optional external skills that shipped files mention are not shipped here: see [plugins.md](plugins.md). The pack works without them.
 
 ## 6. Step 4: verify
 
@@ -164,4 +162,4 @@ Deletes the shared rules folder and the file inside it; touches nothing else; un
 
 ## 8. Known limitation: stricter commit and GitHub rules
 
-The shared rules say no `git commit` and no `git init` unless you or the brief asks. `local-ai-app-repo-maintainer` is stricter still: it needs your approval for every single commit, and approval of one commit does not cover the next. GitHub writes (push, PR and issue actions, releases, workflow files, repository settings) always need your explicit approval for that specific action. This is stricter than some earlier local-ai agent versions, so behaviour may feel different: agents will stop and ask where an older version proceeded. This is intended.
+The shared rules say no `git commit` and no `git init` unless you or the brief asks. `local-ai-app-repo-maintainer` is stricter still: it needs your approval for every single commit, and approval of one commit does not cover the next. GitHub writes (push, PR and issue actions, releases, workflow files, repository settings) always need your explicit approval for that specific action. Agents stop and ask at each of these points; this is intended.

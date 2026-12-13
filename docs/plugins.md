@@ -1,6 +1,7 @@
 # Plugins
 
-Plugins are optional. The stack works without them.
+Plugins are optional: the stack works without them. Installing any plugin or external skill is a separate, explicit decision. Plugins run with broad reach, so read what one does before enabling it.
+
 Install form: `/plugin install <name>@claude-plugins-official`.
 
 ## Used by this stack
@@ -16,14 +17,23 @@ Install form: `/plugin install <name>@claude-plugins-official`.
 
 LSP note: the plugin does not ship the language server. Install the server program separately and put it on `PATH`, or the plugin does nothing.
 
+## Used for documentation
+
+The maintainer writes and reviews documentation with [humanize-writing](https://github.com/Traction-AI-Labs/skills) by Traction Studio (MIT). No shipped file depends on it. It comes from its own marketplace:
+
+```text
+/plugin marketplace add Traction-AI-Labs/skills
+/plugin install humanize-writing@traction
+```
+
 ## External skills referenced by shipped skills
 
-These skills are not shipped in this repository. A shipped skill mentions them as optional.
+These skills are not shipped in this repository; a shipped file mentions each as optional. Their availability and source are not verified: check before relying on one.
 
 | Skill | Referenced by | Note |
 |---|---|---|
-| frontend-design | ai-designer | External and optional; not shipped here. Availability and source not verified: check before relying on it. Installing it is a separate, explicit decision. |
-| engineering:documentation | local-ai-app-repo-maintainer (agent) | External and optional; not shipped here. Provides general technical-writing craft. Availability and source not verified: check before relying on it. Installing it is a separate, explicit decision. |
+| frontend-design | ai-designer | External, optional. |
+| engineering:documentation | local-ai-app-repo-maintainer (agent) | External, optional. General technical-writing craft. |
 
 ## Considered, not recommended
 
@@ -34,7 +44,3 @@ These skills are not shipped in this repository. A shipped skill mentions them a
 - greptile: sends code to a third party.
 - remember: duplicates built-in memory.
 - hookify: hooks in this stack are written and tested by hand.
-
-## Rule
-
-Every plugin install is a separate, explicit decision. Plugins run with broad reach: read what one does before enabling it.

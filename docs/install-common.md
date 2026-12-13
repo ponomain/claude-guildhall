@@ -1,6 +1,6 @@
 # Install: the common layer (logging, guard, commands)
 
-Documentation only. Nothing here runs automatically. You run every command yourself, one at a time. No step asks an agent to edit your live settings: you make or approve every change.
+Nothing here runs automatically. You run every command yourself, one at a time, and make or approve every change to your settings.
 
 This is the manual path. `install.py` in the repository root automates most of it (see [The installer](#the-installer-installpy)); use one of the two. `py install.py --uninstall` removes only what the installer installed; for a manual install use Step 12.
 
@@ -43,7 +43,7 @@ Checks before and during an install:
 - If a step fails after files were written, the files and `settings.json` are put back. Exclusions added in that run are kept.
 - With an `AGENT_STACK_DATA` that the hooks honour (Step 11), it refuses to set up logging or add exclusions, because it writes the exclude list to `agent-stack\` in `.claude` and the hooks would read another folder. Remove the variable or its `data-dir.txt` line, or install logging by hand.
 
-## 1. Overview and what is stored where
+## 1. What is stored where
 
 The common layer adds hooks that log your prompts and subagent runs, a guard that asks before GitHub writes, a hook that makes subagents explain commands (Step 8), the commands `/guildhall` (help), `/jvm`, `/local-ai`, `/memorize` (saves their notes before `/clear`), `/retro-review`, `/privacy` (privacy controls, Step 11), and the agent `retro-analyst`.
 
@@ -52,9 +52,7 @@ The common layer adds hooks that log your prompts and subagent runs, a guard tha
   - `reports\`, `retro\`: retro reports and digests (like `state\`, they keep short prompt excerpts). `reviewed.json`: what was already reviewed.
   - `errors.log`: hook errors (class and place only). `OFF`: kill-switch file. `ai-log-exclude.txt`: excluded project roots. `setup-done`: marks the first-run question answered (Step 5).
   - `usage\`: only with the optional token accounting (Step 14): per-session token numbers, the `/token-review` digest, advice reports and decisions.
-- The data is stored on this machine, and the hooks and scripts make no network calls. `/retro-review` and `/token-review` dispatch subagents that read a digest built from the logs, so that digest goes to the model (Anthropic API) like other session content. Nothing is written into any project.
-- **Logging is ON for every project by default.** Project slugs and worklog file lists keep project and file names, even though prompt text is redacted. Exclude client and NDA projects in Step 5 before first use.
-- Prompts are redacted (keys, tokens, passwords, profile paths) before saving, but this is best-effort: treat the folder as private.
+- Logging is on for every project once the hooks are merged: exclude client and NDA projects in Step 5 first. Redaction, network calls and what reaches the model: [privacy.md](privacy.md).
 
 ## 2. Back up `settings.json`
 
@@ -108,7 +106,7 @@ Copies the command-explanation hook (one standalone file) into `<CLAUDE_HOME>\ag
 
 ## 5. Exclude client and NDA projects (required, before first use)
 
-Logging starts once Step 8 is merged. First decide: **do you have client or NDA projects?** Run one `exclude add` per root folder (drive-letter path); if none, skip to the last command below. Details: `docs\privacy.md`.
+Logging starts once Step 8 is merged. First decide: **do you have client or NDA projects?** Run one `exclude add` per root folder (drive-letter path); if none, skip to the last command below. Details: [privacy.md](privacy.md).
 
 ```powershell
 & '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' exclude add 'D:/work/client-a'
@@ -126,9 +124,7 @@ Finally record that you answered:
 & '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' setup done
 ```
 
-Creates `setup-done`, so `/jvm` and `/local-ai` do not ask again. Undo with `setup reset`. If you skip this, the first `/jvm` or `/local-ai` run sees `setup status` = `pending` and asks you to reply with `/privacy exclude <folder>` (one per folder) or `/privacy none`. `/privacy` prompts are never logged, but prompts sent before that answer may already be.
-
-Kill switch: `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' off` creates the `OFF` file and stops all logging; `AGENT_STACK_LOG=off` in the environment does the same. Use it whenever you are unsure.
+Creates `setup-done`, so `/jvm` and `/local-ai` do not ask again. Undo with `setup reset`. If you skip this, they ask on first use, and prompts sent before your answer may already be logged ([privacy.md](privacy.md)). To stop all logging at any time, use the kill switch in Step 11.
 
 ## 6. Copy the commands and the agent
 
@@ -181,17 +177,17 @@ Open `<STACK_DIR>\common\settings.example.json` and your `<CLAUDE_HOME>\settings
 
 If your `settings.json` already has entries for these scripts in the older one-string form (`"command": "\"<PY>\" -I \"<HOOKS_DIR>/agent_log.py\" prompt"`, without `args`), replace each one with its exec-form entry from the example instead of adding a second one: the older form runs through a shell and fails where Claude Code uses PowerShell. `install.py` makes this replacement itself.
 
-Effects of the guard (`github_guard`):
+The guard (`github_guard`) forces a permission prompt for GitHub writes and for edits of settings, hooks and workflow files, and blocks force pushes and recursive deletes of protected folders, so expect more prompts. What it asks about, blocks and misses: [its README](../common/hooks/github_guard/README.md).
 
-- **ask**: Claude Code shows a permission prompt even if the tool was allowed: `git push`, GitHub write commands (`gh pr create`, `gh api` with a write method, ...), GitHub MCP tools (matched case-insensitively), and edits of `settings.json`, the global `CLAUDE.md`, any hooks folder (including `<HOOKS_DIR>`) or `.github\workflows\`. Expect more prompts.
-- **deny**: a hard block: force-push and similar destructive pushes, and recursive deletes of a drive root, your home folder, `.claude` or a `.git` folder. Run those yourself if you mean them.
-- **When the guard cannot run**: the example's `Bash|PowerShell|Monitor` and GitHub MCP entries carry `"onFailure": "block"`, so a guard that cannot start, crashes, times out or prints invalid output blocks the call instead of letting it through. The key needs Claude Code 2.1.295 or later: **on an older version delete both `"onFailure": "block"` lines** (the guard then fails open). Never add it to the `Edit|Write|NotebookEdit` entry: that one stays fail-open so you can still repair files when the guard is broken. Exception: if the script file is missing (deleted, or a wrong path in `args`), Python exits with code 2, which blocks on every version, with or without `onFailure`: shell commands, GitHub MCP calls and file edits are all blocked, and you must edit `settings.json` by hand outside Claude Code (Step 12). Before you start a new session, run the guard once by hand, exactly as the entry runs it (read-only; prints nothing and exits 0 when it works):
+When the guard cannot run: the example's `Bash|PowerShell|Monitor` and GitHub MCP entries carry `"onFailure": "block"`, so a guard that cannot start, crashes, times out or prints invalid output blocks the call. The key needs Claude Code 2.1.295 or later: **on an older version delete both `"onFailure": "block"` lines** (the guard then fails open). Never add it to the `Edit|Write|NotebookEdit` entry: that one stays fail-open so you can still repair files when the guard is broken. Exception: if the script file is missing (deleted, or a wrong path in `args`), Python exits with code 2, which blocks shell commands, GitHub MCP calls and file edits on every version, with or without `onFailure`; you must then edit `settings.json` by hand outside Claude Code (Step 12).
+
+Before you start a new session, run the guard once by hand, exactly as the entry runs it (read-only; prints nothing and exits 0 when it works):
 
 ```powershell
 '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo check"}}' | & '<PY>' -I '<HOOKS_DIR>/github_guard/github_guard.py'; $LASTEXITCODE
 ```
 
-  It must print only `0`. Anything else: fix the path in the entry first, or every Bash, PowerShell and Monitor call will be blocked. Recovery if that happens anyway: see Step 12.
+It must print only `0`. Anything else: fix the path in the entry first, or every Bash, PowerShell and Monitor call will be blocked. Recovery if that happens anyway: see Step 12.
 
 The `PermissionRequest` entry of the command-explanation hook, inside `hooks`:
 
@@ -199,7 +195,7 @@ The `PermissionRequest` entry of the command-explanation hook, inside `hooks`:
 "PermissionRequest": [{"matcher": "Bash|PowerShell|Monitor", "hooks": [{"type": "command", "command": "<PY>", "args": ["-I", "<HOOKS_DIR>/explain_guard.py"], "timeout": 10}]}]
 ```
 
-Effect: when a subagent's call is about to show you a permission prompt and its `description` is not `what it does | why the task needs it` (at least 10 characters on each side), the call is refused so the agent can add it. After 2 refusals of the same subagent you get the prompt with a notice. It never approves anything and ignores the main session. Turn it off with the environment variable `AGENT_STACK_EXPLAIN=off`. Details and [VERIFY] items: `docs\hook-schema.md`, section 5.
+When a subagent's call is about to show you a permission prompt and its `description` is not `what it does | why the task needs it`, the call is refused so the agent can add it; after 2 refusals you get the prompt with a notice. Turn it off with the environment variable `AGENT_STACK_EXPLAIN=off`. Details and [VERIFY] items: [hook-schema.md, section 5](hook-schema.md#5-command-explanation-hook-explain_guardpy-permissionrequest).
 
 ## 9. Optional: add the launch rule to your `CLAUDE.md`
 
@@ -215,7 +211,7 @@ Rollback: delete the pasted block from that `CLAUDE.md`.
 
 Read-only: prints the data folder, whether logging is on, and file counts and sizes (never content).
 
-Synthetic hook call. It runs the hook with a throwaway home folder, so the row lands under `$T` and never in your real data folder. (Setting `AGENT_STACK_DATA` alone does not do that any more: the hooks ignore it unless your `data-dir.txt` lists it, Step 11, and the row would land in the real `ai-log`.) In this window only, remember the real values first:
+Synthetic hook call. It runs the hook with a throwaway home folder, so the row lands under `$T` and never in your real data folder. (Setting `AGENT_STACK_DATA` alone does not do that: the hooks ignore it unless your `data-dir.txt` lists it, Step 11, and the row would land in the real `ai-log`.) In this window only, remember the real values first:
 
 ```powershell
 $T = "$env:TEMP\agent-stack-test"; $R = "<CLAUDE_HOME>\agent-stack\ai-log"; $U = $env:USERPROFILE; $H = $env:HOME
@@ -277,14 +273,8 @@ It must print nothing. Any match means a legacy hook is still active: repeat Ste
 
 ## 11. Privacy controls
 
-Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`:
+Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`. The kill switch (`off`, `on`, `AGENT_STACK_LOG=off`), `exclude`, `forget`, `purge` and the `/privacy` command that wraps them are described in [privacy.md](privacy.md), including what each one deletes and what is irreversible.
 
-- `off` creates the `OFF` file: all logging stops (prompts and worklog). `on` removes it. `AGENT_STACK_LOG=off` in the environment does the same.
-- Folder paths must be absolute with a drive letter (`D:/work/x`); Git Bash, UNC, `\\?\`, 8.3 and relative forms are refused.
-- `exclude add '<project folder>'` stops logging for that project and everything under it; `exclude list` / `exclude remove '<project folder>'` manage the list. **Exclude every project under NDA or with client code** before working on it (Step 5).
-- `forget ['<project folder>']` (folder omitted = current project) is a dry run: first line `project: <slug>`, then counts (`ai-log` files/rows, worklog rows). `forget ['<project folder>'] --delete --expect-slug <slug>` erases them only if the slug matches (never `state`, `reports`, `retro`); irreversible.
-- `/privacy` (`privacy.md`, never logged) wraps these: `/privacy status|list|none|off|on`, `/privacy exclude [<path>]`, `/privacy forget [<path>]` (dry run first; deletes only after you confirm the slug in a later message). See `docs\privacy.md`.
-- `purge --older-than-days N --dry-run` only prints what would be deleted. Without `--dry-run` it deletes files older than N days under `ai-log`, `worklog` and `reports` (never `state`, `OFF`, the exclude list or `errors.log`). Nothing is deleted automatically.
 - `state\inbox\` files are deleted when the commands use them; any leftover (e.g. after an interrupted session) is safe to delete by hand.
 - Another data folder: the hooks use `AGENT_STACK_DATA` only if it is an absolute path, not inside the session's current folder, **and** listed (one path per line; `#` comments allowed; case and slashes do not matter) in `<CLAUDE_HOME>\agent-stack\data-dir.txt`. Otherwise they use `<CLAUDE_HOME>\agent-stack`. Reason: a project's `.claude\settings.json` can set environment variables for the hooks through its `env` block, and without this file it could move your logs away from your exclude list and `OFF` switch. To use another folder, set the variable and add its path to `data-dir.txt` yourself; the exclude list and `OFF` file then live in that folder. `status` prints a `note:` line when the variable is set but ignored.
 - To remove everything, delete the data items from Step 1 (keep `hooks\`) or the whole `<CLAUDE_HOME>\agent-stack` folder (this removes the hooks too). It cannot be undone.
