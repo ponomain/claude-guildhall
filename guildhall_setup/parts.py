@@ -4,7 +4,8 @@ Sources follow the spec table and the manual install docs (docs/install-common.m
 docs/swap-in.md, docs/swap-in-local-ai.md). Tests, `__pycache__` and README files are never
 installed; the guard installs only `github_guard.py` and `explain_guard.py` (both standalone). `jvm` and `local-ai` also install the helper
 scripts their commands call (`state_tool.py`, `agent_stack_cli.py` and the shared module) and
-`DELEGATION.md`, but add no hooks. `commands/guildhall.md` is installed with every selection.
+`DELEGATION.md`, but add no hooks. Either of them installs `commands/memorize.md`, which saves the
+notes of both stacks. `commands/guildhall.md` is installed with every selection.
 
 Destinations are POSIX-style paths relative to the user-level `.claude` folder. Files under
 `common/commands` and `common/agents` are rendered (tokens and part blocks); all others are copied
@@ -91,6 +92,8 @@ def files_for(repo: Path, parts: set[str]) -> list[FileSpec]:
         specs += _agents(repo, "local-ai") + _skills(repo, "local-ai")
         specs.append(FileSpec(repo / "local-ai" / "LOCAL-AI-COMMON.md", "local-ai/LOCAL-AI-COMMON.md", False))
         specs += [_common(repo, "commands", "local-ai.md"), _delegation(repo)] + _hooks(repo, _SUPPORT)
+    if parts & {"jvm", "local-ai"}:
+        specs.append(_common(repo, "commands", "memorize.md"))
     if "logging" in parts:
         specs += _hooks(repo, _LOGGING_HOOKS) + [_delegation(repo)]
         specs += [_common(repo, "commands", "privacy.md"), _common(repo, "commands", "retro-review.md"),

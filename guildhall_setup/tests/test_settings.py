@@ -203,7 +203,7 @@ class MergeTests(unittest.TestCase):
         guard = merged["hooks"]["PreToolUse"][0]
         self.assertEqual("Bash|PowerShell|Monitor", guard["matcher"])
         self.assertEqual({"type": "command", "command": PY, "args": ["-I", f"{HD}/github_guard/github_guard.py"],
-                          "timeout": 10}, guard["hooks"][0])
+                          "timeout": 10, "onFailure": "block"}, guard["hooks"][0])
         self.assertNotIn("matcher", merged["hooks"]["UserPromptSubmit"][0])
 
     def test_merge_twice_adds_nothing(self):
@@ -229,6 +229,91 @@ class MergeTests(unittest.TestCase):
         stop = [e for e in self.entries if e.event == "SubagentStop"]
         _, added, _, _ = settings.merge(start, stop)
         self.assertEqual(1, len(added))
+
+
+GUARD_BLOCK_MATCHERS = {"Bash|PowerShell|Monitor", "mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*"}
+
+
+def guard_hooks(data: dict) -> dict[str, dict]:
+    """matcher -> github_guard hook object (PreToolUse)."""
+    return {g.get("matcher"): h for g in data.get("hooks", {}).get("PreToolUse", []) for h in g.get("hooks", [])
+            if "github_guard.py" in json.dumps(h)}
+
+
+class OnFailureTests(unittest.TestCase):
+    """`onFailure: block` on exactly the Bash/PowerShell/Monitor and GitHub MCP github_guard entries."""
+
+    def test_example_carries_block_on_two_guard_entries_only(self):
+        found = {}
+        for event, groups in example()["hooks"].items():
+            for group in groups:
+                for hook in group["hooks"]:
+                    if "onFailure" in hook:
+                        found[(event, group.get("matcher"))] = hook["onFailure"]
+                        self.assertIn("github_guard.py", hook["args"][1])
+        self.assertEqual({("PreToolUse", m): "block" for m in GUARD_BLOCK_MATCHERS}, found)
+
+    def test_entries_carry_it_unless_disabled(self):
+        on = settings.hooks_from_example(example(), ALL_PARTS, TOKENS)
+        self.assertEqual({e.matcher for e in on if e.on_failure == "block"}, GUARD_BLOCK_MATCHERS)
+        self.assertTrue(all(e.on_failure is None for e in on if e.matcher not in GUARD_BLOCK_MATCHERS))
+        off = settings.hooks_from_example(example(), ALL_PARTS, TOKENS, on_failure=False)
+        self.assertTrue(all(e.on_failure is None for e in off))
+        self.assertEqual(on, off, "onFailure is not part of a hook's identity")
+
+    def test_bad_on_failure_in_example_refused(self):
+        ex = example()
+        ex["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] = 1
+        with self.assertRaises(SettingsError):
+            settings.hooks_from_example(ex, {"guard"}, TOKENS)
+
+    def test_merge_writes_it_only_on_new_block_entries(self):
+        merged, _, _, _ = settings.merge({}, settings.hooks_from_example(example(), ALL_PARTS, TOKENS))
+        guards = guard_hooks(merged)
+        for matcher, hook in guards.items():
+            self.assertEqual("block" if matcher in GUARD_BLOCK_MATCHERS else None, hook.get("onFailure"), matcher)
+        others = [h for h in our_hooks(merged) if "github_guard.py" not in json.dumps(h)]
+        self.assertTrue(others)
+        self.assertTrue(all("onFailure" not in h for h in others))
+        old, _, _, _ = settings.merge({}, settings.hooks_from_example(example(), ALL_PARTS, TOKENS, on_failure=False))
+        self.assertTrue(all("onFailure" not in h for h in our_hooks(old)))
+
+    def test_apply_adds_to_existing_entries_and_keeps_user_value(self):
+        entries = settings.hooks_from_example(example(), {"guard"}, TOKENS)
+        start, _, _, _ = settings.merge({}, settings.hooks_from_example(example(), {"guard"}, TOKENS, on_failure=False))
+        mcp = "mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*"
+        guard_hooks(start)[mcp]["onFailure"] = "allow"  # the user's own choice
+        before = copy.deepcopy(start)
+        merged, _, already, _ = settings.merge(start, entries)
+        self.assertEqual(len(entries), len(already))
+        result, added_to, kept = settings.apply_on_failure(merged, entries)
+        self.assertEqual(before, start, "input must not be mutated")
+        self.assertEqual(["Bash|PowerShell|Monitor"], [e.matcher for e in added_to])
+        self.assertEqual([(mcp, "allow")], [(e.matcher, value) for e, value in kept])
+        guards = guard_hooks(result)
+        self.assertEqual("block", guards["Bash|PowerShell|Monitor"]["onFailure"])
+        self.assertEqual("allow", guards[mcp]["onFailure"], "a user's own value is never changed")
+        self.assertNotIn("onFailure", guards["Edit|Write|NotebookEdit"])
+        again, added_to, kept = settings.apply_on_failure(result, entries)
+        self.assertEqual((result, []), (again, added_to))
+        self.assertEqual(1, len(kept))
+        disabled = settings.hooks_from_example(example(), {"guard"}, TOKENS, on_failure=False)
+        self.assertEqual((merged, [], []), settings.apply_on_failure(merged, disabled))
+
+    def test_apply_reaches_upgraded_shell_form_entries(self):
+        entries = settings.hooks_from_example(example(), {"guard"}, TOKENS)
+        merged, _, _, upgraded = settings.merge(shell_form(entries), entries)
+        self.assertEqual(len(entries), len(upgraded))
+        result, added_to, _ = settings.apply_on_failure(merged, entries)
+        self.assertEqual(GUARD_BLOCK_MATCHERS, {e.matcher for e in added_to})
+        self.assertEqual(GUARD_BLOCK_MATCHERS, {m for m, h in guard_hooks(result).items() if h.get("onFailure") == "block"})
+
+    def test_remove_ignores_on_failure(self):
+        entries = settings.hooks_from_example(example(), ALL_PARTS, TOKENS)
+        merged, _, _, _ = settings.merge(foreign_settings(), entries)
+        self.assertEqual(foreign_settings(), settings.remove(merged, entries))
+        self.assertEqual([], settings.stale_entries(entries, settings.hooks_from_example(
+            example(), ALL_PARTS, TOKENS, on_failure=False)))
 
 
 class UpgradeTests(unittest.TestCase):

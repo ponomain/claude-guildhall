@@ -16,7 +16,7 @@ if str(REPO) not in sys.path:
 from guildhall_setup import manifest as mf  # noqa: E402
 from guildhall_setup import parts, plan  # noqa: E402
 from guildhall_setup.settings import hooks_from_example  # noqa: E402
-from guildhall_setup.tests._fake_home import FakeHomeTestCase, tree  # noqa: E402
+from guildhall_setup.tests._fake_home import FakeHome, FakeHomeTestCase, tree  # noqa: E402
 
 GUILDHALL = "common/commands/guildhall.md"
 
@@ -46,6 +46,16 @@ class PartsTests(unittest.TestCase):
             self.assertNotIn(unwanted, dests)
         example = json.loads((REPO / "common" / "settings.example.json").read_text(encoding="utf-8"))
         self.assertEqual([], hooks_from_example(example, parts.resolve({"jvm"}), tokens_for(Path("C:/x/.claude"))))
+
+    def test_memorize_comes_with_either_stack(self):
+        for selected in ({"jvm"}, {"local-ai"}, {"jvm", "local-ai"}):
+            with self.subTest(selected=selected):
+                dests = {f.dest for f in parts.files_for(REPO, selected)}
+                self.assertIn("commands/memorize.md", dests)
+                self.assertIn("agent-stack/hooks/state_tool.py", dests, "the script /memorize calls")
+        for selected in ({"logging"}, {"guard"}, {"tokens"}):
+            with self.subTest(selected=selected):
+                self.assertNotIn("commands/memorize.md", {f.dest for f in parts.files_for(REPO, selected)})
 
     def test_guard_only_file_set(self):
         dests = [f.dest for f in parts.files_for(REPO, {"guard"})]
@@ -116,6 +126,22 @@ class PlanTests(FakeHomeTestCase):
         p2 = self.build({"guard", "logging"}, m)
         self.assertEqual(([], [], [], []), (p2.create, p2.update, p2.conflict, p2.remove))
         self.assertEqual(len(m.files), len(p2.unchanged))
+
+    def test_memorize_rendered_with_state_tool_path(self):
+        self.install({"local-ai"})
+        rendered = (self.claude / "commands" / "memorize.md").read_text(encoding="utf-8")
+        for token in ("<PY>", "<HOOKS_DIR>", "<DELEGATION>"):
+            self.assertNotIn(token, rendered)
+        self.assertIn("-I '" + (self.claude / "agent-stack" / "hooks").as_posix() + "/state_tool.py'", rendered)
+        self.assertIn("C:/Python312/python.exe", rendered)
+
+    def test_guildhall_lists_memorize_only_with_a_stack(self):
+        for selected, listed in (({"jvm"}, True), ({"local-ai"}, True), ({"logging", "guard"}, False)):
+            with self.subTest(selected=selected), FakeHome() as fake:
+                p = plan.build_plan(self.repo, fake.claude, parts.resolve(selected), None, tokens_for(fake.claude))
+                plan.apply(p, fake.claude, "skip", "20260101-000000")
+                text = (fake.claude / "commands" / "guildhall.md").read_text(encoding="utf-8")
+                self.assertEqual(listed, "`/memorize" in text)
 
     def test_foreign_file_is_conflict_and_skip_keeps_it(self):
         own = self.claude / "agents" / "git-repo-maintainer.md"
@@ -257,6 +283,7 @@ class UninstallTests(FakeHomeTestCase):
         left = [p.relative_to(self.claude).as_posix() for p in self.claude.rglob("*") if p.is_file()]
         self.assertEqual(["agents/git-repo-maintainer.md"], left)
         self.assertFalse((self.claude / "jvm-backend").exists())
+        self.assertFalse((self.claude / "commands" / "memorize.md").exists())
 
 
 if __name__ == "__main__":

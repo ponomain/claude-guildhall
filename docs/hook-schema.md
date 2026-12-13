@@ -25,7 +25,19 @@ permission_mode, agent_id and agent_type (only inside a subagent or with
   and PreCompact with `auto` / `manual` are delivered.
 - Exit codes: 0 success; 2 blocking error on events that allow blocking;
   any other code = non-blocking error (action proceeds).
-  `onFailure: "block"` exists from v2.1.295+.
+  `onFailure: "block"` exists from v2.1.295+ (documented to cover spawn
+  failure, an exit code other than 0/2, timeout and invalid output). The
+  installer writes it only on the github_guard `Bash|PowerShell|Monitor` and
+  GitHub MCP entries, and only when `claude --version` is 2.1.295 or newer:
+  whether an older version rejects the unknown key in `settings.json` (and
+  so drops every hook) is [VERIFY]. It runs the installed guard once with a
+  harmless PreToolUse input before connecting anything.
+- Project `env` blocks: a project's `.claude/settings.json` `env` reaches the
+  hooks' environment, so the hooks honour `AGENT_STACK_DATA` only when the
+  user's `~/.claude/agent-stack/data-dir.txt` lists it. Not defended: a
+  project `env` that sets `USERPROFILE` or `HOME` would move `~` itself,
+  including that allow file. Whether Claude Code ignores those two variables
+  in a project `env` block is [VERIFY].
 - Command forms. Shell form: `command` is one string run through a shell
   (Git Bash if present, else PowerShell on Windows; PowerShell rejects
   `"<python>" -I "<script>"`, so such a hook fails there). Exec form: used

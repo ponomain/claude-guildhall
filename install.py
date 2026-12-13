@@ -9,8 +9,13 @@ Usage:
                                       (repeatable) or --no-exclude is required
 
 Order of an install: checks -> parts -> client/NDA folders -> plan -> "yes" -> files ->
-`agent_stack_cli.py exclude add` / `setup` -> hooks in settings.json -> manifest -> `status`.
-Hooks are connected only after the exclusions are written. If any step after the first file write
+`agent_stack_cli.py exclude add` / `setup` -> github_guard self-check -> hooks in settings.json ->
+manifest -> `status`. Hooks are connected only after the exclusions are written and only if the
+installed github_guard, run exactly as settings.json will run it with a harmless PreToolUse input,
+exits 0 with no output. `onFailure: block` goes on the guard's Bash|PowerShell|Monitor and GitHub MCP
+entries (never on Edit|Write|NotebookEdit) only when Claude Code is 2.1.295 or newer; otherwise the
+guard is installed failing open, with a warning. A re-run adds the key to our connected entries and
+keeps (and reports) a different value the user set. If any step after the first file write
 fails (or Ctrl+C), every file and settings.json are put back as they were; added exclusions are
 kept on purpose (an extra exclusion only means less logging) and are reported.
 
@@ -23,6 +28,7 @@ import sys
 sys.dont_write_bytecode = True  # keep the repository free of __pycache__
 
 import argparse  # noqa: E402
+import importlib.util  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
@@ -46,9 +52,17 @@ MIN_CLAUDE = (2, 1, 295)
 # The hooks are exec form (`command` + `args`); `args` was added in 2.1.139. Older versions ignore it
 # and would start python.exe without the script, so no hook would work: refused, not just warned.
 MIN_CLAUDE_HOOK_ARGS = (2, 1, 139)
+# The hook key `onFailure` ("block": a guard that cannot start, crashes or times out blocks the call)
+# is documented from 2.1.295. Whether older versions reject the unknown key is not verified, so it is
+# written only when the detected version is at least this; otherwise the guard fails open (warned).
+MIN_CLAUDE_ON_FAILURE = (2, 1, 295)
+GUARD_SCRIPT = "github_guard.py"
+# Harmless input for the pre-connect self-check of github_guard: must produce no output and exit 0.
+GUARD_PROBE = {"session_id": "00000000-0000-4000-8000-00000000c0de", "hook_event_name": "PreToolUse",
+               "tool_name": "Bash", "tool_input": {"command": "echo guildhall-install-check"}}
 DESCRIPTIONS = {
-    "jvm": "11 JVM agents, 6 skills, COMMERCIAL.md, /jvm",
-    "local-ai": "9 local-AI agents, 15 skills, shared rules, /local-ai",
+    "jvm": "11 JVM agents, 6 skills, COMMERCIAL.md, /jvm, /memorize",
+    "local-ai": "9 local-AI agents, 15 skills, shared rules, /local-ai, /memorize",
     "logging": "hooks that log prompts and subagent runs, /privacy, /retro-review, retro-analyst",
     "guard": "github_guard: asks before GitHub writes; explain_guard: subagents explain commands",
     "tokens": "token accounting hooks, /token-review, token-analyst (needs logging)",
@@ -270,7 +284,24 @@ def select_parts(args, manifest, input_fn, out) -> set[str]:
     return resolved
 
 
-def check_warnings(args, settings: dict, parts: set[str], input_fn, out) -> None:
+def _version_text(version) -> str:
+    return ".".join(map(str, version)) if version else "unknown"
+
+
+def on_failure_supported(version) -> bool:
+    return version is not None and version >= MIN_CLAUDE_ON_FAILURE
+
+
+def warn_fail_open(parts: set[str], version, out) -> None:
+    if "guard" not in parts or on_failure_supported(version):
+        return
+    out(f"Warning: Claude Code version {_version_text(version)}: github_guard is installed without "
+        f"`onFailure: block`, so it fails open: if the guard cannot start, crashes or times out, the command "
+        f"or GitHub call goes through unchecked. Update Claude Code to {_version_text(MIN_CLAUDE_ON_FAILURE)} "
+        "or newer and run install.py again to turn blocking on.")
+
+
+def check_warnings(args, settings: dict, parts: set[str], input_fn, out, version=None) -> None:
     legacy = legacy_hooks(settings)
     if legacy:
         out(f"Warning: settings.json runs the older prompt-capture hooks {', '.join(legacy)}. They can copy "
@@ -282,7 +313,6 @@ def check_warnings(args, settings: dict, parts: set[str], input_fn, out) -> None
             raise Cancelled
     if not parts & parts_mod.HOOK_PARTS:
         return
-    version = claude_version()
     if version is not None and version < MIN_CLAUDE_HOOK_ARGS:
         message = (f"Claude Code {'.'.join(map(str, version))} is older than "
                    f"{'.'.join(map(str, MIN_CLAUDE_HOOK_ARGS))}, which added the hook option `args`; it would "
@@ -315,16 +345,46 @@ def data_dir_override(settings: dict) -> str | None:
     return str(value) if value else None
 
 
-def check_data_dir(args, settings: dict, logging_new: bool, excludes: list[str], out) -> None:
-    """The exclusions and the first-run flag go to ~/.claude/agent-stack. With AGENT_STACK_DATA set,
-    the hooks may read another folder and log the excluded projects, so refuse instead."""
+def _common_module():
+    """agent_stack_common.py of this repository (the copy the hooks will run), loaded by path."""
+    path = REPO / "common" / "hooks" / "agent_stack_common.py"
+    spec = importlib.util.spec_from_file_location("guildhall_agent_stack_common", path)
+    if spec is None or spec.loader is None:
+        raise CheckFailed("cannot load common/hooks/agent_stack_common.py")
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except (OSError, SyntaxError) as exc:
+        raise CheckFailed(f"cannot load common/hooks/agent_stack_common.py ({type(exc).__name__})") from None
+    return module
+
+
+def override_honoured(override: str, claude: Path) -> bool:
+    """Whether the hooks would use this AGENT_STACK_DATA: absolute and listed in the user's
+    agent-stack/data-dir.txt. (The hooks also ignore it inside a session's cwd; that depends on the
+    project, so it is not counted here.)"""
+    path = Path(override).expanduser()
+    return path.is_absolute() and _common_module().override_allowed(path, claude / "agent-stack")
+
+
+def check_data_dir(args, settings: dict, logging_new: bool, excludes: list[str], out,
+                   claude: Path | None = None) -> None:
+    """The exclusions and the first-run flag go to ~/.claude/agent-stack. With an AGENT_STACK_DATA the
+    hooks honour, they read another folder and would log the excluded projects, so refuse instead.
+    An override the hooks ignore (not absolute, or not listed in data-dir.txt) is only noted."""
     override = data_dir_override(settings)
     if not override or not (logging_new or excludes):
         return
-    message = (f"AGENT_STACK_DATA is set ({override}): the logging hooks may keep their data and read the "
-               "exclude list there, while this installer writes to ~/.claude/agent-stack. Remove "
-               "AGENT_STACK_DATA (settings.json `env` and your environment) and run this again, or install "
-               "logging by hand (docs/install-common.md)")
+    claude = claude if claude is not None else claude_home()
+    if not override_honoured(override, claude):
+        out(f"Note: AGENT_STACK_DATA is set but ignored by the hooks (not an absolute path listed in "
+            f"{claude / 'agent-stack' / 'data-dir.txt'}); logging uses {claude / 'agent-stack'}.")
+        return
+    message = (f"AGENT_STACK_DATA is set ({override}) and listed in data-dir.txt: the logging hooks keep "
+               "their data and read the exclude list there, while this installer writes to "
+               "~/.claude/agent-stack. Remove AGENT_STACK_DATA (settings.json `env` and your environment) "
+               "or its line in data-dir.txt and run this again, or install logging by hand "
+               "(docs/install-common.md)")
     if args.dry_run:
         out(f"Warning: {message}.")
         return
@@ -362,7 +422,7 @@ def _hook_line(h: st.HookEntry) -> str:
 
 
 def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added, already, upgraded, excludes,
-              logging_new) -> None:
+              logging_new, failure_added=(), failure_kept=()) -> None:
     out(f"Claude folder: {claude}")
     out(f"Parts: {', '.join(sorted(parts)) or '(none)'} + /guildhall")
     for label, items in (("create", p.create), ("update", p.update), ("remove", p.remove)):
@@ -390,6 +450,13 @@ def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added
         out("\n".join(_hook_line(h) for h in upgraded))
     if already:
         out(f"settings.json: {len(already)} hook entr{'y' if len(already) == 1 else 'ies'} already connected")
+    if failure_added:
+        out(f"settings.json: add `onFailure` to {len(failure_added)} connected hook "
+            f"entr{'y' if len(failure_added) == 1 else 'ies'} (the guard then blocks the call when it cannot run):")
+        out("\n".join(f"{_hook_line(h)}  -> onFailure: {h.on_failure}" for h in failure_added))
+    for h, value in failure_kept:
+        out(f"settings.json: kept your own onFailure value {json.dumps(value)} (this installer would set "
+            f"{json.dumps(h.on_failure)}); not changed:\n{_hook_line(h)}")
     if "logging" in parts:
         if excludes:
             out("Folders to exclude from logging (written before the hooks are connected):")
@@ -406,6 +473,44 @@ def _owned(h: st.HookEntry, claude: Path, files: dict[str, str]) -> bool:
         return False
     rel = "agent-stack/hooks/" + script[len(prefix):]
     return any(dest.casefold() == rel for dest in files)
+
+
+def run_hook(command: str, args, payload: dict, timeout: int, cwd: str) -> tuple[int, str, str]:
+    """Run one exec-form hook as Claude Code does (argument list, no shell, JSON on stdin)."""
+    result = subprocess.run([command, *args], input=json.dumps(payload).encode("utf-8"), capture_output=True,
+                            timeout=timeout, cwd=cwd, shell=False)
+    return (result.returncode, result.stdout.decode("utf-8", "replace"),
+            result.stderr.decode("utf-8", "replace"))
+
+
+def check_guard(settings: dict, desired: list[st.HookEntry], claude: Path) -> None:
+    """Run every github_guard command that `settings` will hold, exactly as written there, with a
+    harmless PreToolUse input. Anything but exit 0 with no output raises StepError, so nothing is
+    connected (with `onFailure: block` a broken guard would block every command)."""
+    seen = set()
+    for entry in desired:
+        if st.script_name(entry.words()) != GUARD_SCRIPT:
+            continue
+        for hook in st.matching_hooks(settings, entry):
+            words = st.hook_words(hook.get("command"), hook.get("args"))
+            if not words or "args" not in hook:
+                continue
+            key = tuple(words)
+            if key in seen:
+                continue
+            seen.add(key)
+            timeout = hook.get("timeout", entry.timeout)
+            timeout = timeout if isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0 else 10
+            probe = dict(GUARD_PROBE, cwd=str(claude))
+            try:
+                code, stdout, stderr = run_hook(words[0], words[1:], probe, timeout, str(claude))
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise StepError(f"github_guard self-check: the hook did not run ({type(exc).__name__}); "
+                                "no hook was connected") from None
+            if code != 0 or stdout.strip() or stderr.strip():
+                detail = (stderr.strip() or stdout.strip())[:200]
+                raise StepError(f"github_guard self-check failed (exit code {code}"
+                                f"{'; ' + detail if detail else ''}); no hook was connected")
 
 
 def _restore_settings(path: Path, original: bytes | None) -> None:
@@ -438,6 +543,8 @@ def execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale,
             _cli_ok(hooks_dir, "setup", "done")
         loaded = st.load(settings_path)
         merged, added, already, upgraded = st.merge(loaded, desired)
+        merged = st.apply_on_failure(merged, desired)[0]
+        check_guard(merged, desired, claude)  # before anything is connected
         if merged != loaded:
             st.write_atomic(settings_path, merged)  # hooks only after the exclusions
         new_manifest.hooks = [h.to_dict() for h in added + [h for h in upgraded + already
@@ -535,7 +642,10 @@ def uninstall_flow(args, claude, settings_path, current, manifest, input_fn, out
         "reports, retro, usage). Delete that folder yourself if you no longer want them; it cannot be undone.")
     if saved:
         out(f"settings.json backup: {saved}")
-    out("If you pasted the CLAUDE.snippet.md block into a CLAUDE.md, remove it by hand. Restart Claude Code.")
+    out("If you pasted the CLAUDE.snippet.md block into a CLAUDE.md, remove it by hand.")
+    out("Restart every open Claude Code session now: a session started before the uninstall may still run "
+        "the removed hooks, and a github_guard entry with onFailure: block then blocks every command. If "
+        "commands are blocked anyway, see docs/install-common.md, Rollback (edit settings.json by hand).")
     return EXIT_OK
 
 
@@ -558,7 +668,8 @@ def run(args, input_fn, out) -> int:
         raise CheckFailed(f"cannot read common/settings.example.json ({type(exc).__name__})") from None
     tokens = make_tokens(claude)
     parts = select_parts(args, manifest, input_fn, out)
-    check_warnings(args, current, parts, input_fn, out)
+    version = claude_version() if parts & parts_mod.HOOK_PARTS else None
+    check_warnings(args, current, parts, input_fn, out, version)
     previous_parts = set(manifest.parts) if manifest else set()
     logging_new = "logging" in parts and "logging" not in previous_parts
     if "logging" in parts and not args.dry_run:
@@ -566,16 +677,19 @@ def run(args, input_fn, out) -> int:
     else:
         excludes = list(args.exclude)
     if "logging" in parts:
-        check_data_dir(args, current, logging_new, excludes, out)
+        check_data_dir(args, current, logging_new, excludes, out, claude)
 
     try:
         p = plan_mod.build_plan(REPO, claude, parts, manifest, tokens)
-        desired = st.hooks_from_example(example, parts, tokens)
+        desired = st.hooks_from_example(example, parts, tokens, on_failure=on_failure_supported(version))
         stale = st.stale_entries(manifest.hook_entries() if manifest else [], desired)
-        _, added, already, upgraded = st.merge(st.remove(current, stale), desired)
+        preview, added, already, upgraded = st.merge(st.remove(current, stale), desired)
+        _, failure_added, failure_kept = st.apply_on_failure(preview, desired)
     except (plan_mod.PlanError, st.SettingsError, mf.ManifestError) as exc:
         raise CheckFailed(str(exc)) from None
-    show_plan(out, claude, parts, p, stale, added, already, upgraded, excludes, logging_new)
+    show_plan(out, claude, parts, p, stale, added, already, upgraded, excludes, logging_new,
+              failure_added, failure_kept)
+    warn_fail_open(parts, version, out)
 
     on_conflict = args.on_conflict
     if on_conflict is None:
@@ -585,7 +699,7 @@ def run(args, input_fn, out) -> int:
         else:
             on_conflict = "skip"
     changes = (p.create or p.update or p.remove or (p.conflict and on_conflict == "replace") or stale or added
-               or upgraded or excludes or manifest is None or set(manifest.parts) != parts)
+               or upgraded or failure_added or excludes or manifest is None or set(manifest.parts) != parts)
     if not changes:
         out("Nothing to change.")
         return EXIT_OK

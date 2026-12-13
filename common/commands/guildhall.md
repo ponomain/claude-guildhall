@@ -12,6 +12,7 @@ Reply in the user's language with the overview below. Run no tools and launch no
 <!-- part:jvm -->
 ## JVM
 - `/jvm [status | <new task>]`: resume Java/Kotlin backend work; shows saved notes and asks what to continue.
+- `/memorize jvm`: save the `/jvm` notes before `/clear` or a new session.
 - Agents: 11 (`jvm-*`, `tutor`, `git-repo-maintainer`) and 6 skills; Android and Kotlin Multiplatform are out of scope.
 - Records: `/jvm` saved notes per project. Setup doc: `docs\swap-in.md`.
 
@@ -19,6 +20,7 @@ Reply in the user's language with the overview below. Run no tools and launch no
 <!-- part:local-ai -->
 ## Local AI
 - `/local-ai [status | <new task>]`: resume work on a local-model app; shows saved notes and asks what to continue.
+- `/memorize local-ai`: save the `/local-ai` notes before `/clear` or a new session.
 - Agents: 9 (`local-ai-app-*`) and 15 skills for apps that run a model on your own GPU or CPU.
 - Records: `/local-ai` saved notes per project. Setup doc: `docs\swap-in-local-ai.md`.
 
@@ -34,7 +36,7 @@ Reply in the user's language with the overview below. Run no tools and launch no
 <!-- /part -->
 <!-- part:guard -->
 ## Guard
-- GitHub guard: asks before GitHub writes and some other actions (such as edits of `settings.json` or workflow files); blocks force pushes and recursive deletes of a drive root, your home folder, `.claude` or `.git`. It is not a sandbox and does not inspect script files. Limits: `common\hooks\github_guard\README.md`.
+- GitHub guard: asks before GitHub writes and some other actions (such as edits of `settings.json` or workflow files); blocks force pushes and recursive deletes of a drive root, your home folder, `.claude` or `.git`. It is not a sandbox and does not inspect script files. If it cannot start, crashes or times out, Claude Code 2.1.295 or later blocks shell commands and GitHub MCP calls but not file edits; older versions let the call through (the installer warns about this). Exception: if its script file is missing, every version blocks shell commands, GitHub MCP calls and file edits (Python exits with code 2); edit `settings.json` by hand outside Claude Code (Rollback in `docs\install-common.md`). Limits: `common\hooks\github_guard\README.md`.
 - Command explanation: when a subagent's Bash, PowerShell or Monitor call is about to ask your permission without `what it does | why the task needs it` in its description, the call is refused so the agent can add it. After 2 refusals of the same agent you get the prompt with a notice. It never approves anything, does not check that the explanation is true, and ignores the main session. It stores a refusal count, not command text. If it fails, the prompt appears as usual. Off: environment variable `AGENT_STACK_EXPLAIN=off`.
 
 <!-- /part -->
@@ -46,8 +48,8 @@ Reply in the user's language with the overview below. Run no tools and launch no
 <!-- /part -->
 ## All parts
 - Launch rule: the stack's commands have Claude announce each subagent launch and wait for your yes. To apply this everywhere, paste `common\CLAUDE.snippet.md` from the cloned folder into your `CLAUDE.md` yourself; the installer never edits it.
-- Data stays in `agent-stack\` inside your user-level `.claude` folder; the hooks and scripts make no network calls and write nothing into your projects. What a session or subagent reads from there goes to the model (Anthropic API). Nothing is deleted automatically.
+- Data stays in `agent-stack\` inside your user-level `.claude` folder; the hooks and scripts make no network calls and write nothing into your projects. What a session or subagent reads from there goes to the model (Anthropic API). Nothing is deleted automatically. The `AGENT_STACK_DATA` variable can move the data folder, but counts only when the same path is listed in `~\.claude\agent-stack\data-dir.txt`.
 - Turn a part off: run `py install.py` again in the cloned folder and answer no for it.
 - Update: in the cloned folder, `git pull`, then `py install.py` (`py install.py --dry-run` only shows the plan). Restart Claude Code.
-- Uninstall: `py install.py --uninstall`, then restart Claude Code. Logs, reports and the exclude list are kept; delete the `agent-stack` folder yourself if you no longer want them (cannot be undone). A block you pasted into `CLAUDE.md` is removed by hand.
+- Uninstall: `py install.py --uninstall`, then restart every open Claude Code session. If every command is blocked, section "Rollback" of `docs\install-common.md` in the cloned folder shows how to edit `settings.json` by hand. Logs, reports and the exclude list are kept; delete the `agent-stack` folder yourself if you no longer want them (cannot be undone). A block you pasted into `CLAUDE.md` is removed by hand.
 - Docs, in the cloned folder: `README.md`, `docs\install-common.md`, `docs\privacy.md`.

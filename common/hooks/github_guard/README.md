@@ -13,11 +13,11 @@ Commands are tokenized (bash, PowerShell and cmd quoting, `$()`/backticks, hered
 - `git`/`gh` aliases defined in config (`git p` -> push, `gh myalias`) are out of scope.
 - Script files (`bash deploy.sh`, `powershell -File x.ps1`, `python x.py`, `make`) are not inspected; neither are writes from other languages (e.g. `shutil.rmtree`, `requests.post`), `find -delete`, `git clean`, or a command name hidden in a variable (only asks if args look like GitHub).
 - `cd` is tracked sequentially, ignoring subshell scope; unresolved variables in delete targets give "ask", not "deny".
-- Fail-open if the hook cannot start at all (wrong path): Claude Code then treats it as a non-blocking error unless `onFailure: "block"` is set (needs Claude Code >= 2.1.295).
+- Fail-open if the hook cannot start, crashes or times out: Claude Code then treats it as a non-blocking error unless `onFailure: "block"` is set (needs Claude Code >= 2.1.295). The example and `install.py` (on 2.1.295+) set it on the `Bash|PowerShell|Monitor` and GitHub MCP entries only; the `Edit|Write|NotebookEdit` entry stays fail-open so files can be repaired when the guard is broken. With the key set, a broken guard blocks every Bash/PowerShell/Monitor call: recovery is in `docs/install-common.md`, Rollback. Exception: if the script file itself is missing, Python exits with code 2, which blocks shell commands, GitHub MCP calls and file edits on every version, with or without `onFailure`; edit `settings.json` by hand outside Claude Code.
 
 ## Wiring
 Add PreToolUse entries to `<home>/.claude/settings.json` with matchers `Bash|PowerShell|Monitor`, `Edit|Write|NotebookEdit`, `mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*`, each in exec form (no shell; Claude Code 2.1.139 or later), as in `common/settings.example.json`:
-`{"type": "command", "command": "<python312>/python.exe", "args": ["-I", "<home>/.claude/agent-stack/hooks/github_guard/github_guard.py"], "timeout": 10}`.
+`{"type": "command", "command": "<python312>/python.exe", "args": ["-I", "<home>/.claude/agent-stack/hooks/github_guard/github_guard.py"], "timeout": 10, "onFailure": "block"}` (drop `onFailure` on the `Edit|Write|NotebookEdit` entry, and on all three below Claude Code 2.1.295).
 Plain forward-slash paths, no quotes inside the strings. An older one-string `"command"` without `args` runs through a shell and fails where Claude Code uses PowerShell.
 
 ## Tests

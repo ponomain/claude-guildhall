@@ -1,5 +1,5 @@
 {
-  "_comment": "EXAMPLE to MERGE into your user-level settings.json (<CLAUDE_HOME>/settings.json), not to replace it. Keep every hook you already have: add the entries below to the existing arrays under the same event names. Replace <PY> with the full path to python.exe and <HOOKS_DIR> with <CLAUDE_HOME>/agent-stack/hooks, both with forward slashes (e.g. C:/Users/you/.claude/agent-stack/hooks), as plain text with no added quotes: each entry is exec form (command = python.exe, args = one argument per element, no shell; needs Claude Code 2.1.139 or later). Do not copy the _comment key. The PreCompact and SessionEnd entries are for token accounting only: merge them after copying usage_report.py into <HOOKS_DIR> (install step 14), otherwise leave them out; remove any project-level copy of the same hook. See docs/install-common.md.",
+  "_comment": "EXAMPLE to MERGE into your user-level settings.json (<CLAUDE_HOME>/settings.json), not to replace it. Keep every hook you already have: add the entries below to the existing arrays under the same event names. Replace <PY> with the full path to python.exe and <HOOKS_DIR> with <CLAUDE_HOME>/agent-stack/hooks, both with forward slashes (e.g. C:/Users/you/.claude/agent-stack/hooks), as plain text with no added quotes: each entry is exec form (command = python.exe, args = one argument per element, no shell; needs Claude Code 2.1.139 or later). Do not copy the _comment key. The PreCompact and SessionEnd entries are for token accounting only: merge them after copying usage_report.py into <HOOKS_DIR> (install step 14), otherwise leave them out; remove any project-level copy of the same hook. The two github_guard entries with \"onFailure\": \"block\" (Bash|PowerShell|Monitor and the GitHub MCP matcher) block the call when the guard cannot start, crashes or times out; that key needs Claude Code 2.1.295 or later: on an older version drop the key (the guard then fails open). Never add it to the Edit|Write|NotebookEdit entry, so files can still be repaired when the guard is broken. Exception: if the script file is missing, Python exits with code 2, which blocks on every version (file edits too); edit settings.json by hand outside Claude Code. See docs/install-common.md.",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -33,7 +33,8 @@
             "type": "command",
             "command": "<PY>",
             "args": ["-I", "<HOOKS_DIR>/github_guard/github_guard.py"],
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       },
@@ -55,7 +56,8 @@
             "type": "command",
             "command": "<PY>",
             "args": ["-I", "<HOOKS_DIR>/github_guard/github_guard.py"],
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       }

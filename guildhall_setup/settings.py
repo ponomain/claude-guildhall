@@ -16,6 +16,11 @@ Decisions:
   as connected. A shell-form one is ours from an older install or the older manual docs: the first
   is converted in place (installer's python.exe and args; matcher, timeout and other keys kept), any
   further shell-form copy is dropped. Nothing else is edited or reordered.
+- `onFailure` (Claude Code 2.1.295+; "block" makes a hook that cannot start, crashes, times out or
+  prints invalid output block the call instead of letting it through): copied from the example into
+  new entries; `apply_on_failure` adds it to already-connected ones that lack it and reports, but
+  never changes, a different value the user set. `hooks_from_example(..., on_failure=False)` drops it.
+  It is not part of a hook's identity, so `remove` and `stale_entries` ignore it.
 - `remove` deletes hooks whose event, matcher and whole word list (python, script, arguments;
   normalized) match a listed entry, in either form, then drops groups it emptied, then empty event
   arrays, then an empty `hooks` object.
@@ -32,7 +37,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 SCRIPT_PARTS = {"agent_log.py": "logging", "github_guard.py": "guard", "explain_guard.py": "guard",
@@ -61,6 +66,9 @@ class HookEntry:
     command: str
     timeout: int
     args: tuple[str, ...] | None = None
+    # Value of the hook's `onFailure` key as the example asks for it (None = leave the key out).
+    # Not part of a hook's identity or of the manifest record.
+    on_failure: str | None = field(default=None, compare=False)
 
     def words(self) -> list[str]:
         return hook_words(self.command, self.args) or []
@@ -202,7 +210,10 @@ def _substitute(text: str, tokens: dict[str, str]) -> str:
     return text
 
 
-def hooks_from_example(example: dict, parts: set[str], tokens: dict[str, str]) -> list[HookEntry]:
+def hooks_from_example(example: dict, parts: set[str], tokens: dict[str, str],
+                       on_failure: bool = True) -> list[HookEntry]:
+    """Entries of the selected parts. `on_failure=False` drops the example's `onFailure` values
+    (Claude Code too old for the key, or its version unknown)."""
     check_shape(example)
     subst = {k: v for k, v in tokens.items() if k in HOOK_TOKENS}
     for value in subst.values():
@@ -223,9 +234,13 @@ def hooks_from_example(example: dict, parts: set[str], tokens: dict[str, str]) -
                     raise SettingsError(f"example hook under {event} runs an unknown script: {name}")
                 if part not in parts:
                     continue
+                failure = hook.get("onFailure")
+                if failure is not None and not isinstance(failure, str):
+                    raise SettingsError(f"example hook under {event}: onFailure must be a string")
                 command = _substitute(hook["command"], subst)
                 args = tuple(_substitute(a, subst) for a in hook["args"])
-                entries.append(HookEntry(part, event, matcher, command, int(hook.get("timeout", 10)), args))
+                entries.append(HookEntry(part, event, matcher, command, int(hook.get("timeout", 10)), args,
+                                         failure if on_failure else None))
     return entries
 
 
@@ -265,9 +280,7 @@ def merge(settings: dict, entries: list[HookEntry]
     already: list[HookEntry] = []
     upgraded: list[HookEntry] = []
     for entry in entries:
-        key = _identity(entry.event, entry.matcher, entry.words())
-        matches = [hook for group in hooks.get(entry.event, []) for hook in group.get("hooks", [])
-                   if _identity(entry.event, group.get("matcher"), _hook_words(hook)) == key]
+        matches = matching_hooks(out, entry)
         exec_hooks = [h for h in matches if _is_exec(h)]
         shell_hooks = [h for h in matches if not _is_exec(h)]
         if exec_hooks:
@@ -288,12 +301,46 @@ def merge(settings: dict, entries: list[HookEntry]
             if entry.args is not None:
                 hook["args"] = list(entry.args)
             hook["timeout"] = entry.timeout
+            if entry.on_failure is not None:
+                hook["onFailure"] = entry.on_failure
             group = {"hooks": [hook]} if entry.matcher is None else {"matcher": entry.matcher, "hooks": [hook]}
             hooks.setdefault(entry.event, []).append(group)
             added.append(entry)
     if not hooks and "hooks" not in settings:
         del out["hooks"]
     return out, added, already, upgraded
+
+
+def matching_hooks(settings: dict, entry: HookEntry) -> list[dict]:
+    """Hook objects in `settings` with the identity of `entry` (either form), in file order."""
+    key = _identity(entry.event, entry.matcher, entry.words())
+    return [hook for group in settings.get("hooks", {}).get(entry.event, []) for hook in group.get("hooks", [])
+            if _identity(entry.event, group.get("matcher"), _hook_words(hook)) == key]
+
+
+def apply_on_failure(settings: dict, entries: list[HookEntry]
+                     ) -> tuple[dict, list[HookEntry], list[tuple[HookEntry, object]]]:
+    """Add `onFailure` to already-present hooks of entries that ask for it.
+
+    Returns (new settings, entries whose hooks got the key, (entry, value) for hooks that already
+    hold another value: the user's own choice, kept and reported, never changed)."""
+    check_shape(settings)
+    out = copy.deepcopy(settings)
+    added: list[HookEntry] = []
+    kept: list[tuple[HookEntry, object]] = []
+    for entry in entries:
+        if entry.on_failure is None:
+            continue
+        changed = False
+        for hook in matching_hooks(out, entry):
+            if "onFailure" not in hook:
+                hook["onFailure"] = entry.on_failure
+                changed = True
+            elif hook["onFailure"] != entry.on_failure:
+                kept.append((entry, hook["onFailure"]))
+        if changed:
+            added.append(entry)
+    return out, added, kept
 
 
 def stale_entries(recorded: list[HookEntry], desired: list[HookEntry]) -> list[HookEntry]:

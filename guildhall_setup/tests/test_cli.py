@@ -97,6 +97,18 @@ class InstallTests(CliTestCase):
         self.assertTrue((self.claude / "commands" / "guildhall.md").is_file())
         self.assertFalse((self.claude / "commands" / "token-review.md").exists(), "tokens defaults to no")
 
+    def test_stack_questions_name_memorize(self):
+        answers = Answers("y")
+        self.assertEqual(3, self.run_main(answers=answers))
+        self.assertIn("/memorize", answers.asked[0], "the jvm question")
+        self.assertIn("/memorize", answers.asked[1], "the local-ai question")
+        for name in ("jvm", "local-ai"):
+            with self.subTest(part=name):
+                self.assertIn("/memorize", install.DESCRIPTIONS[name])
+        for name in ("logging", "guard", "tokens"):
+            with self.subTest(part=name):
+                self.assertNotIn("/memorize", install.DESCRIPTIONS[name])
+
     def test_yes_with_logging_requires_exclude_choice(self):
         before = tree(self.claude)
         self.assertEqual(2, self.run_main("--yes", "--parts", "logging"))
@@ -193,9 +205,28 @@ class InstallTests(CliTestCase):
             self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
         self.assertEqual(before, tree(self.claude))
 
-    def test_data_dir_override_refuses_logging(self):
-        """Exclusions go to ~/.claude/agent-stack; with AGENT_STACK_DATA the hooks may read elsewhere."""
+    def allow_data_dir(self, path: str) -> None:
+        allow = self.claude / "agent-stack" / "data-dir.txt"
+        allow.parent.mkdir(parents=True, exist_ok=True)
+        allow.write_text(path + "\n", encoding="utf-8")
+
+    def test_unlisted_data_dir_override_does_not_refuse_logging(self):
+        """The hooks ignore an override missing from data-dir.txt, so the installer goes ahead."""
         other = (self.fake.root / "otherdata").as_posix()
+        self.write_settings({"env": {"AGENT_STACK_DATA": other}})
+        self.assertEqual(0, self.run_main("--yes", "--parts", "logging", "--exclude", "D:/work/client-a"),
+                         self.output())
+        self.assertIn("client-a", (self.claude / "agent-stack" / "ai-log-exclude.txt").read_text(encoding="utf-8"))
+        self.assertIn("ignored", self.output())
+        self.assertFalse(Path(other).exists())
+        with mock.patch.dict("os.environ", {"AGENT_STACK_DATA": "relative/dir"}):
+            self.assertEqual(0, self.run_main("--yes", "--parts", "logging", "--exclude", "D:/work/client-b"),
+                             self.output())
+
+    def test_data_dir_override_refuses_logging(self):
+        """Exclusions go to ~/.claude/agent-stack; with a listed AGENT_STACK_DATA the hooks read elsewhere."""
+        other = (self.fake.root / "otherdata").as_posix()
+        self.allow_data_dir(other.upper())
         self.write_settings({"env": {"AGENT_STACK_DATA": other}})
         before = tree(self.claude)
         self.assertEqual(1, self.run_main("--yes", "--parts", "logging", "--exclude", "D:/work/client-a"))
@@ -209,6 +240,125 @@ class InstallTests(CliTestCase):
             self.assertEqual(1, self.run_main("--yes", "--parts", "logging", "--no-exclude"))
             self.assertEqual(before, tree(self.claude))
             self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), "no logging: not affected")
+
+    def guard_hooks(self) -> dict:
+        data = st.load(self.settings_path)
+        return {g.get("matcher"): h for g in data.get("hooks", {}).get("PreToolUse", []) for h in g["hooks"]
+                if "github_guard.py" in json.dumps(h)}
+
+    def test_guard_blocks_on_failure_with_new_claude_code(self):
+        self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
+        guards = self.guard_hooks()
+        self.assertEqual({"Bash|PowerShell|Monitor": "block", "mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*": "block",
+                          "Edit|Write|NotebookEdit": None}, {m: h.get("onFailure") for m, h in guards.items()})
+        self.assertNotIn("fails open", self.output())
+
+    def test_guard_fails_open_with_old_or_unknown_claude_code(self):
+        for version in ((2, 1, 294), None):
+            with self.subTest(version=version), mock.patch.object(install, "claude_version", lambda v=version: v):
+                self.write_settings({})
+                self.lines.clear()
+                self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
+                self.assertTrue(all("onFailure" not in h for h in self.guard_hooks().values()))
+                self.assertIn("fails open", self.output())
+                self.assertIn("2.1.295", self.output())
+                self.assertIn("run install.py again", self.output())
+        self.lines.clear()
+        with mock.patch.object(install, "claude_version", lambda: (2, 1, 294)):
+            self.assertEqual(0, self.run_main("--yes", "--parts", "jvm"), self.output())
+        self.assertNotIn("fails open", self.output(), "no guard: no warning")
+
+    def test_rerun_after_update_turns_blocking_on(self):
+        with mock.patch.object(install, "claude_version", lambda: (2, 1, 200)):
+            self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
+        self.assertTrue(all("onFailure" not in h for h in self.guard_hooks().values()))
+        mcp = "mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*"
+        data = st.load(self.settings_path)
+        for group in data["hooks"]["PreToolUse"]:
+            if group.get("matcher") == mcp:
+                group["hooks"][0]["onFailure"] = "allow"  # the user's own value
+        self.write_settings(data)
+        self.lines.clear()
+        self.assertEqual(0, self.run_main("--dry-run", "--parts", "guard"))
+        self.assertIn("onFailure", self.output())
+        self.assertIn("allow", self.output(), "the plan says the user's value is kept")
+        self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
+        guards = self.guard_hooks()
+        self.assertEqual("block", guards["Bash|PowerShell|Monitor"]["onFailure"])
+        self.assertEqual("allow", guards[mcp]["onFailure"])
+        self.assertNotIn("onFailure", guards["Edit|Write|NotebookEdit"])
+        before = tree(self.claude)
+        self.lines.clear()
+        self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
+        self.assertIn("Nothing to change", self.output())
+        self.assertEqual(before, tree(self.claude))
+
+    def test_rerun_adds_on_failure_to_old_shell_form_entries(self):
+        tokens = install.make_tokens(self.claude)
+        example = json.loads((self.repo / "common" / "settings.example.json").read_text(encoding="utf-8"))
+        entries = st.hooks_from_example(example, {"guard"}, tokens, on_failure=False)
+        hooks = {}
+        for e in entries:
+            command = " ".join([f'"{e.command}"', *(f'"{a}"' if "/" in a else a for a in e.args)])
+            hooks.setdefault(e.event, []).append({"matcher": e.matcher, "hooks": [
+                {"type": "command", "command": command, "timeout": e.timeout}]})
+        self.write_settings({"hooks": hooks})
+        self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
+        guards = self.guard_hooks()
+        self.assertEqual(3, len(guards))
+        self.assertTrue(all("args" in h for h in guards.values()))
+        self.assertEqual({"Bash|PowerShell|Monitor", "mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*"},
+                         {m for m, h in guards.items() if h.get("onFailure") == "block"})
+
+    def test_guard_self_check_runs_exact_command_before_settings(self):
+        events = []
+        real_hook, real_write = install.run_hook, st.write_atomic
+
+        def hook(command, args, payload, timeout, cwd):
+            events.append(("hook", command, tuple(args), payload.get("hook_event_name"), payload.get("tool_name")))
+            return real_hook(command, args, payload, timeout, cwd)
+
+        def write(path, data):
+            events.append(("settings",))
+            return real_write(path, data)
+
+        with mock.patch.object(install, "run_hook", hook), mock.patch.object(st, "write_atomic", write):
+            self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
+        hooks = [e for e in events if e[0] == "hook"]
+        guard_script = (self.claude / "agent-stack" / "hooks" / "github_guard" / "github_guard.py").as_posix()
+        self.assertEqual(1, len(hooks), "the three entries share one command: checked once")
+        self.assertEqual((Path(sys.executable).as_posix(), ("-I", guard_script), "PreToolUse", "Bash"), hooks[0][1:])
+        self.assertLess(events.index(hooks[0]), events.index(("settings",)))
+        events.clear()
+        with mock.patch.object(install, "run_hook", hook):
+            self.assertEqual(0, self.run_main("--yes", "--parts", "jvm"), self.output())
+        self.assertEqual([], [e for e in events if e[0] == "hook"], "no guard: no self-check")
+
+    def test_broken_guard_connects_nothing_and_rolls_back(self):
+        self.write_settings(FOREIGN)
+        before = self.files_tree()
+        results = ((1, "", "Traceback: boom"), (0, '{"hookSpecificOutput": {"permissionDecision": "ask"}}', ""),
+                   (2, "", ""), (0, "", "warning on stderr"), subprocess.TimeoutExpired("py", 10), OSError("spawn"))
+        for result in results:
+            def broken(command, args, payload, timeout, cwd, result=result):
+                if isinstance(result, BaseException):
+                    raise result
+                return result
+
+            with self.subTest(result=result), mock.patch.object(install, "run_hook", broken):
+                self.lines.clear()
+                self.assertEqual(1, self.run_main("--yes", "--parts", "guard,jvm"))
+                self.assertEqual(before, self.files_tree())
+                self.assertIn("github_guard", self.output())
+                self.assertIn("rolled back", self.output())
+
+    def test_run_hook_reports_exit_code_and_output(self):
+        script = self.fake.root / "probe.py"
+        script.write_text("import sys, json\nd = json.load(sys.stdin)\nprint(d['tool_name'])\nsys.exit(3)\n",
+                          encoding="utf-8")
+        code, out, err = install.run_hook(sys.executable, ["-I", "-B", str(script)], {"tool_name": "Bash"}, 30,
+                                          str(self.fake.root))
+        self.assertEqual((3, "Bash", ""), (code, out.strip(), err))
 
     def test_claude_not_looked_up_in_current_folder(self):
         planted = self.fake.root / "cwd"
