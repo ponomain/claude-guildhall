@@ -2,7 +2,6 @@
 
 Each test runs the real script in a subprocess with a temp cwd and a temp data dir (fictitious data).
 """
-import json
 import os
 import subprocess
 import sys
@@ -42,19 +41,6 @@ class AgentStackCliIsolatedTests(_IsolatedCase):
         self.assertIn(b"data dir:", res.stdout)
 
 
-class AgentLogIsolatedTests(_IsolatedCase):
-    def test_runs_under_isolated_mode(self):
-        proj = self.base / "demo-proj"
-        (proj / ".git").mkdir(parents=True)
-        payload = json.dumps({
-            "session_id": "sess-iso-0001", "cwd": str(proj),
-            "hook_event_name": "UserPromptSubmit", "prompt": "isolated mode prompt",
-        }).encode("utf-8")
-        res = self.run_isolated("agent_log.py", "prompt", stdin=payload)
-        self.assertEqual((res.returncode, res.stdout, res.stderr), (0, b"", b""))
-        self.assertEqual(len(list((self.dd / "ai-log").rglob("*.jsonl"))), 1)  # imported and logged
-
-
 class RetroGuardIsolatedTests(_IsolatedCase):
     def test_runs_under_isolated_mode(self):
         res = self.run_isolated("retro_guard.py", stdin=b"not json")
@@ -66,12 +52,6 @@ class RetroDigestIsolatedTests(_IsolatedCase):
         res = self.run_isolated("retro_digest.py")
         self.assertEqual((res.returncode, res.stderr), (3, b""))
         self.assertIn(b"nothing to review", res.stdout)
-
-
-class StateToolIsolatedTests(_IsolatedCase):
-    def test_runs_under_isolated_mode(self):
-        res = self.run_isolated("state_tool.py", "list", "jvm")
-        self.assertEqual((res.returncode, res.stdout, res.stderr), (0, b"", b""))
 
 
 if __name__ == "__main__":

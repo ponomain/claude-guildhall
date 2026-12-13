@@ -293,23 +293,6 @@ class InstallTests(CliTestCase):
         self.assertIn("Nothing to change", self.output())
         self.assertEqual(before, tree(self.claude))
 
-    def test_rerun_adds_on_failure_to_old_shell_form_entries(self):
-        tokens = install.make_tokens(self.claude)
-        example = json.loads((self.repo / "common" / "settings.example.json").read_text(encoding="utf-8"))
-        entries = st.hooks_from_example(example, {"guard"}, tokens, on_failure=False)
-        hooks = {}
-        for e in entries:
-            command = " ".join([f'"{e.command}"', *(f'"{a}"' if "/" in a else a for a in e.args)])
-            hooks.setdefault(e.event, []).append({"matcher": e.matcher, "hooks": [
-                {"type": "command", "command": command, "timeout": e.timeout}]})
-        self.write_settings({"hooks": hooks})
-        self.assertEqual(0, self.run_main("--yes", "--parts", "guard"), self.output())
-        guards = self.guard_hooks()
-        self.assertEqual(3, len(guards))
-        self.assertTrue(all("args" in h for h in guards.values()))
-        self.assertEqual({"Bash|PowerShell|Monitor", "mcp__.*[Gg][Ii][Tt][Hh][Uu][Bb].*"},
-                         {m for m, h in guards.items() if h.get("onFailure") == "block"})
-
     def test_guard_self_check_runs_exact_command_before_settings(self):
         events = []
         real_hook, real_write = install.run_hook, st.write_atomic

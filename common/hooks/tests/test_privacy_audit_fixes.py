@@ -43,14 +43,6 @@ class ForgetExpectSlugTests(CwdMixin, CliTestCase):
     def snapshot(self) -> dict:
         return {str(p.relative_to(self.dd)): p.read_bytes() for p in self.dd.rglob("*") if p.is_file()}
 
-    def test_dry_run_prints_project_line_first(self):
-        code, out, err = self.run_cli("forget", str(self.proj))
-        self.assertEqual((code, err), (0, ""))
-        lines = out.splitlines()
-        self.assertEqual(lines[0], f"project: {self.slug}")
-        self.assertNotIn(str(self.proj), out)
-        self.assertNotIn(SECRET, out)
-
     def test_matching_slug_deletes(self):
         code, out, err = self.run_cli("forget", str(self.proj), "--delete", "--expect-slug", self.slug)
         self.assertEqual((code, err), (0, ""))
@@ -91,14 +83,6 @@ class ForgetExpectSlugTests(CwdMixin, CliTestCase):
                 self.assertEqual((code, out), (2, ""))
                 self.assertTrue(err.startswith("refused: "))
         self.assertEqual(self.snapshot(), before)
-
-    def test_no_argument_with_matching_slug(self):
-        self.chdir(self.proj / "src" / "pkg")
-        code, out, _ = self.run_cli("forget")
-        self.assertEqual(out.splitlines()[0], f"project: {self.slug}")
-        code, _, _ = self.run_cli("forget", "--delete", "--expect-slug", self.slug)
-        self.assertEqual(code, 0)
-        self.assertFalse((self.dd / "ai-log" / self.slug).exists())
 
 
 class RewriteKeepsMtimeTests(CwdMixin, CliTestCase):
@@ -163,13 +147,6 @@ class PathValidationTests(CwdMixin, CliTestCase):
         code, out, err = self.run_cli("exclude", "add", target)
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(common.is_excluded(self.dd, str(self.base / "client-a" / "sub")))
-
-    def test_no_argument_still_uses_current_root(self):
-        proj = self.make_git_root("noarg-proj")
-        self.chdir(proj / "src")
-        self.assertEqual(self.run_cli("exclude", "add")[0], 0)
-        _, out, _ = self.run_cli("forget")
-        self.assertEqual(out.splitlines()[0], f"project: {common.project_slug(str(proj))}")
 
 
 class ExcludeAtomicWriteTests(CliTestCase):

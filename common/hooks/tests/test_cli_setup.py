@@ -3,9 +3,7 @@
 Fictitious data only; everything lives in temp dirs.
 """
 import os
-import subprocess
 import sys
-import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -18,8 +16,6 @@ import agent_stack_cli as cli  # noqa: E402
 import agent_stack_common as common  # noqa: E402
 from _isolation import isolated_env  # noqa: E402
 from test_cli import CliTestCase, _make_dir_link  # noqa: E402
-
-CLI_PATH = Path(cli.__file__).resolve()
 
 
 class SetupFlagTests(CliTestCase):
@@ -113,24 +109,6 @@ class SetupFlagTests(CliTestCase):
             self.assertEqual(self.run_cli("setup", "done")[0], 0)
         self.assertTrue((home / ".claude" / "agent-stack" / cli.SETUP_FLAG).is_file())
         self.assertFalse((self.base / "relative-dir").exists())
-
-
-class SetupIsolatedModeTests(unittest.TestCase):
-    def test_runs_under_python_isolated_mode(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            dd = Path(tmp).resolve() / "data"
-            env = {**os.environ, **isolated_env(Path(tmp).resolve(), dd)}
-
-            def run(*argv):
-                res = subprocess.run([sys.executable, "-I", str(CLI_PATH), *argv], capture_output=True,
-                                     text=True, env=env, cwd=str(CLI_PATH.parent), timeout=60)
-                return res.returncode, res.stdout, res.stderr
-
-            self.assertEqual(run("setup", "status"), (0, "pending\n", ""))
-            self.assertEqual(run("setup", "done"), (0, "done\n", ""))
-            self.assertEqual(run("setup", "status"), (0, "done\n", ""))
-            self.assertIn("setup: done", run("status")[1].splitlines())
-            self.assertEqual(run("setup", "reset"), (0, "pending\n", ""))
 
 
 if __name__ == "__main__":

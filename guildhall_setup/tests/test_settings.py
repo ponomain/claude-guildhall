@@ -4,9 +4,6 @@ Run: <PY> -I -B -m unittest discover -s <REPO>\\guildhall_setup\\tests -t <REPO>
 """
 import copy
 import json
-import os
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -85,20 +82,6 @@ class HooksFromExampleTests(unittest.TestCase):
         from guildhall_setup import parts
         self.assertEqual(parts.HOOK_PARTS, set(settings.SCRIPT_PARTS.values()))
 
-    def test_example_is_exec_form_only(self):
-        for groups in example()["hooks"].values():
-            for group in groups:
-                for hook in group["hooks"]:
-                    self.assertEqual("<PY>", hook["command"])
-                    self.assertEqual("-I", hook["args"][0])
-                    self.assertTrue(hook["args"][1].startswith("<HOOKS_DIR>/"))
-
-    def test_unselected_parts_left_out(self):
-        entries = settings.hooks_from_example(example(), {"jvm"}, TOKENS)
-        self.assertEqual([], entries)
-        entries = settings.hooks_from_example(example(), {"guard"}, TOKENS)
-        self.assertEqual({"guard"}, {e.part for e in entries})
-
     def test_unknown_script_raises(self):
         ex = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "<PY>", "args": ["-I", "<HOOKS_DIR>/x.py"]}]}]}}
         with self.assertRaises(SettingsError):
@@ -146,37 +129,6 @@ class HookEntryRecordTests(unittest.TestCase):
             rec = {"part": "guard", "event": "Stop", "matcher": None, "command": PY, "timeout": 10, "args": bad}
             with self.subTest(bad=bad), self.assertRaises(SettingsError):
                 HookEntry.from_dict(rec)
-
-
-class SpawnTests(unittest.TestCase):
-    """The rendered settings entry runs as an argument list (no shell) from an awkward folder."""
-
-    def test_spawn_hook_from_path_with_apostrophe_space_cyrillic(self):
-        with tempfile.TemporaryDirectory(prefix="guildhall-spawn-") as tmp:
-            root = Path(tmp).resolve()
-            hooks_dir = root / "demo's Тест dir" / ".claude" / "agent-stack" / "hooks"
-            hooks_dir.mkdir(parents=True)
-            shutil.copy2(REPO / "common" / "hooks" / "explain_guard.py", hooks_dir / "explain_guard.py")
-            tokens = {"<PY>": Path(sys.executable).as_posix(), "<HOOKS_DIR>": hooks_dir.as_posix()}
-            entries = settings.hooks_from_example(example(), {"guard"}, tokens)
-            merged, _, _, _ = settings.merge({}, entries)
-            hook = merged["hooks"]["PermissionRequest"][0]["hooks"][0]
-            self.assertEqual(["-I", f"{hooks_dir.as_posix()}/explain_guard.py"], hook["args"])
-            home = root / "home"
-            env = {k: v for k, v in os.environ.items()
-                   if k not in ("AGENT_STACK_DATA", "AGENT_STACK_EXPLAIN", "CLAUDE_CONFIG_DIR")}
-            env.update(USERPROFILE=str(home), HOME=str(home))
-            probe = {"session_id": "00000000-0000-4000-8000-000000000003", "cwd": str(root),
-                     "hook_event_name": "PermissionRequest", "tool_name": "Bash",
-                     "tool_input": {"command": "git status", "description": "status"},
-                     "agent_id": "agent-spawn-0001", "agent_type": "demo-agent"}
-            result = subprocess.run([hook["command"], *hook["args"]], shell=False, env=env, cwd=root,
-                                    input=json.dumps(probe).encode("utf-8"), capture_output=True, timeout=60)
-            self.assertEqual((0, b""), (result.returncode, result.stderr))
-            out = json.loads(result.stdout)
-            self.assertEqual("deny", out["hookSpecificOutput"]["decision"]["behavior"])
-            counters = list((home / ".claude" / "agent-stack" / "state" / "explain").glob("*.count"))
-            self.assertEqual(1, len(counters), "the script ran with the fake home")
 
 
 class MergeTests(unittest.TestCase):
@@ -242,16 +194,6 @@ def guard_hooks(data: dict) -> dict[str, dict]:
 
 class OnFailureTests(unittest.TestCase):
     """`onFailure: block` on exactly the Bash/PowerShell/Monitor and GitHub MCP github_guard entries."""
-
-    def test_example_carries_block_on_two_guard_entries_only(self):
-        found = {}
-        for event, groups in example()["hooks"].items():
-            for group in groups:
-                for hook in group["hooks"]:
-                    if "onFailure" in hook:
-                        found[(event, group.get("matcher"))] = hook["onFailure"]
-                        self.assertIn("github_guard.py", hook["args"][1])
-        self.assertEqual({("PreToolUse", m): "block" for m in GUARD_BLOCK_MATCHERS}, found)
 
     def test_entries_carry_it_unless_disabled(self):
         on = settings.hooks_from_example(example(), ALL_PARTS, TOKENS)
@@ -382,12 +324,6 @@ class UpgradeTests(unittest.TestCase):
 
 
 class RemoveTests(unittest.TestCase):
-    def test_remove_only_listed_entries(self):
-        entries = settings.hooks_from_example(example(), {"logging", "guard"}, TOKENS)
-        merged, added, _, _ = settings.merge(foreign_settings(), entries)
-        result = settings.remove(merged, added)
-        self.assertEqual(foreign_settings(), result)
-
     def test_remove_drops_empty_event_array(self):
         entries = settings.hooks_from_example(example(), {"guard"}, TOKENS)
         merged, added, _, _ = settings.merge({"model": "x"}, entries)

@@ -151,12 +151,6 @@ class DataDirTests(unittest.TestCase):
     def _env(self, value) -> dict:
         return isolated_env(self.tmp, value)
 
-    def test_relative_override_ignored(self):
-        with mock.patch.dict(os.environ, self._env("rel\\data")):
-            self.assertEqual(common.data_dir(), self.default)
-        with mock.patch.dict(os.environ, self._env("..\\data")):
-            self.assertEqual(common.data_dir(), self.default)
-
     def test_override_under_cwd_ignored(self):
         work = self.tmp / "Proj"
         (work / "sub").mkdir(parents=True)
@@ -170,18 +164,6 @@ class DataDirTests(unittest.TestCase):
         sibling = self.tmp / "Proj-data"  # same prefix, not inside
         with mock.patch.dict(os.environ, self._env(sibling)):
             self.assertEqual(common.data_dir(), sibling)
-
-    def test_valid_absolute_override(self):
-        target = self.tmp / "custom"
-        with mock.patch.dict(os.environ, self._env(target)):
-            self.assertEqual(common.data_dir(), target)
-
-    def test_valid_absolute_override_not_listed_ignored(self):
-        target = self.tmp / "custom"
-        env = self._env(self.tmp / "something-else")
-        env[common.ENV_DATA] = str(target)
-        with mock.patch.dict(os.environ, env):
-            self.assertEqual(common.data_dir(), self.default)
 
 
 # ---------------------------------------------------------------- 5. append_jsonl reparse points

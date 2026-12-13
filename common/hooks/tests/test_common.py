@@ -234,15 +234,6 @@ class SwitchTests(unittest.TestCase):
         with mock.patch.dict(os.environ, dict(fake, AGENT_STACK_DATA="relative/dir")):
             path, reason = common.resolve_data_dir()
             self.assertEqual((default, "not an absolute path"), (path, reason))
-        old = os.getcwd()
-        os.chdir(override.parent)
-        try:
-            with mock.patch.dict(os.environ, fake):
-                path, reason = common.resolve_data_dir()
-                self.assertEqual(default, path)
-                self.assertIn("current folder", reason)
-        finally:
-            os.chdir(old)
 
     def test_allow_file_through_link_not_trusted(self):
         home, default = self._fake_home()

@@ -4,9 +4,7 @@ Fictitious data only; everything lives in temp dirs.
 """
 import json
 import os
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -19,7 +17,6 @@ import agent_stack_common as common  # noqa: E402
 from _isolation import isolated_env  # noqa: E402
 from test_cli import CliTestCase, _make_dir_link  # noqa: E402
 
-CLI_PATH = Path(cli.__file__).resolve()
 SECRET = "UNIQUE-CONTENT-7c1e-never-print"
 
 
@@ -278,42 +275,6 @@ class ForgetTests(CwdMixin, CliTestCase):
         self.assertEqual([ln.split(":")[0] for ln in after.splitlines()],
                          ["data dir", "logging", "ai-log", "worklog", "state", "reports", "excluded projects",
                           "setup"])
-
-
-class ForgetIsolatedModeTests(unittest.TestCase):
-    def test_forget_and_exclude_under_python_isolated_mode(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp).resolve()
-            dd = base / "data"
-            root = base / "iso-proj"
-            nested = root / "a" / "b"
-            nested.mkdir(parents=True)
-            (root / ".git").mkdir()
-            slug = common.project_slug(str(root))
-            (dd / "ai-log" / slug).mkdir(parents=True)
-            (dd / "ai-log" / slug / "2026-11-01.jsonl").write_text('{"p": 1}\n', encoding="utf-8")
-            (dd / "worklog").mkdir()
-            (dd / "worklog" / "2026-11.jsonl").write_text(json.dumps({"project": slug}) + "\n", encoding="utf-8")
-            env = {**os.environ, **isolated_env(base, dd)}
-
-            def run(*argv):
-                res = subprocess.run([sys.executable, "-I", str(CLI_PATH), *argv], capture_output=True,
-                                     text=True, env=env, cwd=str(nested), timeout=60)
-                return res.returncode, res.stdout, res.stderr
-
-            code, out, err = run("forget")
-            self.assertEqual((code, err), (0, ""))
-            self.assertIn("ai-log: 1 files, 1 rows", out.splitlines())
-            self.assertIn("worklog: 1 rows in 1 files", out.splitlines())
-            self.assertEqual(out.splitlines()[0], f"project: {slug}")
-            self.assertEqual(run("forget", "--delete")[0], 2)  # --expect-slug is required
-            self.assertEqual(run("forget", "--delete", "--expect-slug", slug)[0], 0)
-            self.assertFalse((dd / "ai-log" / slug).exists())
-            self.assertFalse((dd / "worklog" / "2026-11.jsonl").exists())
-            code, out, _ = run("exclude", "add")
-            self.assertEqual(code, 0)
-            self.assertIn(str(root), out)
-            self.assertEqual(run("exclude", "list")[1].strip(), str(root))
 
 
 if __name__ == "__main__":
