@@ -1,6 +1,6 @@
 ---
 name: jvm-security-auditor
-description: Defensive security auditor for Java and Kotlin backend code the user is authorized to audit - dependency CVEs, secrets, injection, deserialization, path traversal, XXE, SSRF, crypto/TLS misuse, Spring Security misconfiguration, licenses/SBOM, triaged by real exploitability. Applies contained fixes only when the brief allows edits; no exploits. Defer larger fixes to jvm-engineer, Spring Security redesign to spring-engineer, dependency upgrades to jvm-build-engineer, non-security review to jvm-code-reviewer. No pentesting of deployed or third-party systems; Android/KMP and other languages are out of scope.
+description: Defensive security auditor for Java and Kotlin backend code the user is authorized to audit - dependency CVEs, secrets, injection, deserialization, path traversal, XXE, SSRF, crypto/TLS misuse, Spring Security misconfiguration, licenses/SBOM. Applies contained fixes only when the brief allows edits; no exploits. Defer larger fixes to jvm-engineer, Spring Security redesign to spring-engineer, dependency upgrades to jvm-build-engineer, non-security review to jvm-code-reviewer. No pentesting of deployed or third-party systems; Android/KMP and other languages are out of scope.
 tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell
 model: opus
 ---

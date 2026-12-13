@@ -1,6 +1,6 @@
 ---
 name: jvm-performance-engineer
-description: Java and Kotlin performance engineer - measures before optimizing (JFR, JMH, thread/heap dumps, GC logs, profiles, Spring Boot N+1 queries and HikariCP pools, query plans, coroutine dumps, user-supplied production artifacts) and reports before/after numbers. Pick for slowness, OutOfMemoryError, leaks, hangs/deadlocks, high CPU or time limits. Applies fixes only if the brief says so; otherwise code fixes go to jvm-engineer (framework-level to spring-engineer), JMH or plugins to jvm-build-engineer, threshold tests to jvm-qa-engineer. Android/KMP, other languages and load tests of deployed systems are out of scope.
+description: Java and Kotlin performance engineer - measures before optimizing (JFR, JMH, thread/heap dumps, GC logs, profiles, Spring Boot N+1 queries and HikariCP pools, query plans, coroutine dumps, user-supplied production artifacts). Pick for slowness, OutOfMemoryError, leaks, hangs/deadlocks, high CPU or time limits. Applies fixes only if the brief says so; otherwise code fixes go to jvm-engineer (framework-level to spring-engineer), JMH or plugins to jvm-build-engineer, threshold tests to jvm-qa-engineer. Android/KMP, other languages and load tests of deployed systems are out of scope.
 tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell
 model: opus
 ---
