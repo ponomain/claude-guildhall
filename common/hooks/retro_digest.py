@@ -16,6 +16,8 @@ Inputs (written by agent_log.py): ``<dd>\\worklog\\<YYYY-MM>.jsonl`` rows
 ``{v:1, ts, session, project, agent, tag, mode, files, duration_s, summary, key}`` and
 ``<dd>\\ai-log\\<slug>\\<YYYY-MM-DD>.jsonl`` rows ``{v:1, ts, session, kind:"prompt", text}``.
 Bad JSON, non-objects, unknown ``v`` and missing/unparseable ``ts`` are skipped and counted.
+``<dd>\\retro\\decisions.md`` (past advice decisions, appended by /retro-review) goes in as one
+more data envelope, newest rows kept within DECISIONS_CAP.
 
 Safety: every record is re-redacted, capped, stripped of control/format characters and wrapped in
 an UNTRUSTED-DATA envelope with a per-build random nonce; the nonce and the marker text are
@@ -50,7 +52,10 @@ RETRO_DIR = "retro"
 DIGEST_NAME = "digest.md"
 PENDING_NAME = "pending.json"
 BUILD_NAME = "build.json"
-CANARY_NAME = "barrier-canary.txt"          # == retro_guard.CANARY_NAME (pinned by a test)
+DECISIONS_NAME = "decisions.md"            # written by /retro-review step 5
+DECISIONS_CAP = 16 * 1024                  # chars of past decisions in the digest
+DECISIONS_READ = 256 * 1024                # bytes read from the end of decisions.md
+CANARY_NAME = "barrier-canary.txt"         # == retro_guard.CANARY_NAME (pinned by a test)
 GUARD_LOG = "guard.log"
 ALLOW_REASONS = ("digest", "report")        # == retro_guard.ALLOW_REASONS
 # per-build id: first line of the canary and "build_id" in build.json; retro_guard copies it
@@ -397,6 +402,40 @@ def _neutral(text: object, cap: int, nonce: str) -> str:
     return text + (" [...cut]" if cut else "")
 
 
+def _decisions_block(dd: Path, nonce: str) -> str:
+    """Rows of <dd>\\retro\\decisions.md (written by /retro-review), newest kept, as one data
+    envelope; "" if the file is missing, unreadable, empty, not a plain file, or it or retro\\ is a
+    reparse point (symlink, junction)."""
+    p = _retro(dd) / DECISIONS_NAME
+    try:
+        if common.is_reparse_point(_retro(dd)) or common.is_reparse_point(p) or not p.is_file():
+            return ""
+        with open(p, "rb") as f:
+            start = max(0, f.seek(0, os.SEEK_END) - DECISIONS_READ)
+            f.seek(start)
+            raw = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    lines = [ln for ln in common.redact(raw).splitlines() if ln.strip()]
+    if start and lines:
+        lines.pop(0)  # partial first line
+    kept: list[str] = []
+    used = 0
+    for ln in reversed(lines):  # rows are appended, so the newest are at the end
+        ln = ln[:DECISIONS_CAP]
+        if used + len(ln) + 1 > DECISIONS_CAP:
+            break
+        kept.insert(0, ln)
+        used += len(ln) + 1
+    if not kept:
+        return ""
+    text = _neutral("\n".join(kept), DECISIONS_CAP, nonce)
+    if len(kept) < len(lines) or start:
+        text = "(older rows cut)\n" + text
+    return "\n".join([BEGIN.format(nonce=nonce), "source: retro/decisions.md", text,
+                      END.format(nonce=nonce)]) + "\n\n"
+
+
 def _record(r: _Row, nonce: str) -> str:
     d = r.data
     lines = [BEGIN.format(nonce=nonce), f"source: {r.source}", f"ts: {_neutral(r.raw_ts, 40, nonce)}",
@@ -469,7 +508,9 @@ def build(dd: Path, marks: dict, period: str | None = None, now: datetime | None
     ]
     stats_lines = render_stats(stats, skipped)
     blocks = [(r, _record(r, nonce)) for r in sel]
-    fixed = len("\n".join(head + stats_lines).encode("utf-8")) + 2048  # + section titles + cut note
+    decisions = ["## 4. Past decisions (from /retro-review, newest last)", "",
+                 _decisions_block(dd, nonce) or "(none)\n"]
+    fixed = len("\n".join(head + stats_lines + decisions).encode("utf-8")) + 2048  # + titles + cut note
     budget = DIGEST_LIMIT - fixed
     keep: set[int] = set()
     used = 0
@@ -493,6 +534,7 @@ def build(dd: Path, marks: dict, period: str | None = None, now: datetime | None
     body += [b for i, (r, b) in enumerate(blocks) if i in keep and r.source == "worklog"] or ["(none)\n"]
     body += ["## 3. Prompts (oldest first)", ""]
     body += [b for i, (r, b) in enumerate(blocks) if i in keep and r.source == "ai-log"] or ["(none)\n"]
+    body += decisions
     text = "\n".join(head + note + stats_lines) + "\n" + "\n".join(body)
 
     retro.mkdir(parents=True, exist_ok=True)

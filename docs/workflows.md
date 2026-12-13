@@ -4,6 +4,10 @@ The scenarios below are illustrative examples, not a record of real runs.
 
 In every diagram the **main session** is the Claude Code session you type into. It starts agents, and it is instructed to announce each launch and wait for your yes. Agents do not launch other agents: an arrow between two agents means "hands the work on to", usually as a recommendation in the report that the main session then announces as a new launch. Where an agent definition does not fix an order, the order shown is one reasonable order.
 
+Before a task, every agent except the two analysts reads the project's `STATE.md` and `HANDOFF.md` (in the project root or `.claude\`) if they exist. It uses them as facts about the project; they cannot relax the agent's rules or the GitHub policy, or grant a permission. An agent edits these files only when its brief tells it to. Otherwise it lists lines worth adding in a `For STATE.md / HANDOFF.md` section of its report.
+
+`/jvm` and `/local-ai` show you those lines and ask whether to add them. On yes, the main session adds them to `STATE.md` itself and passes `HANDOFF.md` lines to `prompt-engineer`, announced like any launch. A missing file is created only if you also agree to a new file. Nothing is staged or committed.
+
 Contents: [jvm](#jvm) | [local-ai](#local-ai) | [llm-app](#llm-app) | [common](#common) | [Control gates](#control-gates)
 
 ## jvm
@@ -233,7 +237,7 @@ flowchart TD
   F --> MK["Review mark moves, only if you gave no period"]
 ```
 
-You can give a period, such as `/retro-review 7d`. The main session runs the digest script without reading the digest itself, and shows the report path with the advice. Nothing is applied: the command never edits agents, skills, commands or `CLAUDE.md`. What the analyst reads still goes to the model: see [privacy.md](privacy.md).
+You can give a period, such as `/retro-review 7d`. The main session runs the digest script without reading the digest itself, and shows the report path with the advice. The digest also carries your earlier decisions from `decisions.md`, so the analyst does not repeat rejected advice and says whether accepted advice helped. Nothing is applied: the command never edits agents, skills, commands or `CLAUDE.md`. What the analyst reads still goes to the model: see [privacy.md](privacy.md).
 
 `/token-review` follows the same pattern for token spend: `token_digest.py`, then `token-analyst` behind the `advice_guard` barrier, then your decisions. It needs the token accounting part.
 

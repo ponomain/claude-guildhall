@@ -100,7 +100,21 @@ The 9 files:
 
 The names are unchanged, so references to these agents in your notes and scripts keep working. If you keep customisations in an old agent file, port them from `<BACKUP_DIR>\agents` by hand now: the backup is the only copy of your old text.
 
-Start a new session and run `/agents`. Continue only if all 9 agents are listed.
+The shared agent `prompt-engineer` writes and edits agent instruction files. Skip it if you already installed it with the JVM pack. First check for a file of that name (read-only):
+
+```powershell
+Test-Path "<AGENTS_DIR>\prompt-engineer.md"
+```
+
+`True` means the copy below **overwrites** your file; your old version is in `<BACKUP_DIR>\agents`. The installer, by contrast, keeps your file unless you choose to replace it.
+
+```powershell
+Copy-Item "<STACK_DIR>\common\agents\prompt-engineer.md" "<AGENTS_DIR>\"
+```
+
+Adds the agent `prompt-engineer`; touches no other file; undo by deleting it, or by restoring your old copy from `<BACKUP_DIR>\agents`.
+
+Start a new session and run `/agents`. Continue only if all 9 agents and `prompt-engineer` are listed.
 
 ## 5. Step 3: install the skills
 
@@ -131,7 +145,7 @@ Two optional external skills that shipped files mention are not shipped here: se
 The `llm-app` part is 2 agents (`llm-app-engineer`, `llm-app-reviewer`) in `<STACK_DIR>\llm-app\agents`, 3 skills in `<STACK_DIR>\llm-app\skills`, and `ai-app-security` from this pack. It needs no shared rules file, command or hook. To add it by hand:
 
 1. Run the overwrite check from Step 0 with `<STACK_DIR>\llm-app\agents` in place of `<STACK_DIR>\local-ai\agents`.
-2. Copy the two agents as in Step 2, with `<STACK_DIR>\llm-app\agents\*.md` as the source.
+2. Copy the two agents as in Step 2, with `<STACK_DIR>\llm-app\agents\*.md` as the source, and `prompt-engineer` if you do not have it yet.
 3. Run the first two commands of this step with `<STACK_DIR>\llm-app\skills`, then copy each skill folder from there and `ai-app-security` the same way.
 
 The agents read their skills from `<CLAUDE_HOME>\skills` only, so install the skills at user level even if the agents are project-level.
@@ -156,7 +170,7 @@ Read-only: checks the agent definitions in the repository against the stack's in
 Copy-Item "<BACKUP_DIR>\agents\*" "<AGENTS_DIR>\" -Recurse -Force
 ```
 
-Restores every backed-up agent, overwriting the same-named files the pack replaced; does not delete any file. Then delete by hand any of the 9 files listed in Step 2 that you did not have before (compare with `<BACKUP_DIR>\agents`).
+Restores every backed-up agent, overwriting the same-named files the pack replaced; does not delete any file. Then delete by hand any of the 9 files listed in Step 2, and `prompt-engineer.md`, that you did not have before (compare with `<BACKUP_DIR>\agents`).
 
 ```powershell
 Remove-Item -Recurse "<SKILLS_DIR>\ai-app-security"

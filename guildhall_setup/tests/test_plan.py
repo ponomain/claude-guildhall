@@ -53,9 +53,14 @@ class PartsTests(unittest.TestCase):
                 dests = {f.dest for f in parts.files_for(REPO, selected)}
                 self.assertIn("commands/memorize.md", dests)
                 self.assertIn("agent-stack/hooks/state_tool.py", dests, "the script /memorize calls")
+                self.assertIn("agent-stack/hooks/session_recover.py", dests, "state_tool.py unsaved imports it")
+                self.assertIn("agents/prompt-engineer.md", dests)
         for selected in ({"logging"}, {"guard"}, {"tokens"}):
             with self.subTest(selected=selected):
-                self.assertNotIn("commands/memorize.md", {f.dest for f in parts.files_for(REPO, selected)})
+                dests = {f.dest for f in parts.files_for(REPO, selected)}
+                self.assertNotIn("commands/memorize.md", dests)
+                self.assertNotIn("agents/prompt-engineer.md", dests)
+                self.assertEqual("guard" not in selected, "agent-stack/hooks/session_recover.py" in dests)
 
     def test_guard_only_file_set(self):
         dests = [f.dest for f in parts.files_for(REPO, {"guard"})]
@@ -71,7 +76,7 @@ class PartsTests(unittest.TestCase):
         dests = {f.dest for f in parts.files_for(REPO, {"llm-app"})}
         skills = {d.split("/")[1] for d in dests if d.startswith("skills/")}
         self.assertEqual({"rag-pgvector", "langgraph-agent", "llm-evals-tracing", "ai-app-security"}, skills)
-        self.assertEqual({"agents/llm-app-engineer.md", "agents/llm-app-reviewer.md"},
+        self.assertEqual({"agents/llm-app-engineer.md", "agents/llm-app-reviewer.md", "agents/prompt-engineer.md"},
                          {d for d in dests if d.startswith("agents/")})
         self.assertEqual({"commands/guildhall.md"}, {d for d in dests if not d.startswith(("skills/", "agents/"))})
 
@@ -83,7 +88,7 @@ class PartsTests(unittest.TestCase):
         dests = [s.dest for s in specs]
         self.assertEqual(len(dests), len(set(dests)), "no destination twice")
         self.assertIn("commands/guildhall.md", dests)
-        self.assertEqual(11 + 9 + 2 + 2, sum(1 for d in dests if d.startswith("agents/")))
+        self.assertEqual(11 + 9 + 2 + 3, sum(1 for d in dests if d.startswith("agents/")))
         self.assertEqual(8 + 15 + 3, len({d.split("/")[1] for d in dests if d.startswith("skills/")}))
         for spec in specs:
             self.assertNotIn("tests", Path(spec.dest).parts)

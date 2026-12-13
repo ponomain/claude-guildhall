@@ -12,7 +12,8 @@ Decisions:
   inside the text that starts with "## " gets a leading backslash so it cannot forge a heading.
 - write: temp file in the same folder + fsync + os.replace (a kill in between leaves the old file or no
   file under the final name; stray `*.tmp` is ignored by list_projects).
-- CLI (`main`): get/set/list/slug/inbox-new; errors -> exit 2 with a one-line stderr message, never a
+- CLI (`main`): get/set/list/slug/inbox-new/unsaved; `unsaved` prints the session_recover extract of
+  earlier sessions with unsaved work (current session from CLAUDE_CODE_SESSION_ID); errors -> exit 2 with a one-line stderr message, never a
   traceback. `slug` with no argument uses os.getcwd() (the cwd never passes through a shell).
 - inbox: `inbox-new` prints `<dd>/state/inbox/<16 hex>.txt` (file not created); the caller writes the
   text there with its file tool, then `set ... --from-inbox <name>` reads it (name must fullmatch
@@ -51,7 +52,7 @@ _INBOX_NAME_RE = re.compile(r"[a-f0-9]{16}\.txt", re.ASCII)  # used with fullmat
 _TITLE = "# State"
 _USAGE = (
     "usage: state_tool.py get <stack> <slug> | set <stack> <slug> <Section> (text on stdin) "
-    "| set <stack> <slug> <Section> --from-inbox <name> | list <stack> | slug [<cwd>] | inbox-new"
+    "| set <stack> <slug> <Section> --from-inbox <name> | list <stack> | slug [<cwd>] | inbox-new | unsaved <stack> <slug>"
 )
 
 
@@ -280,6 +281,14 @@ def main(argv: list[str]) -> int:
             _out(common.project_slug(args[0] if args else os.getcwd()) + "\n")
         elif cmd == "inbox-new" and not args:
             _out(str(inbox_new(common.data_dir())) + "\n")
+        elif cmd == "unsaved" and len(args) == 2:
+            import session_recover  # only this subcommand reads transcripts
+
+            text = session_recover.find_unsaved(
+                common.data_dir(), args[0], args[1], os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip(),
+                Path(os.environ.get("CLAUDE_CONFIG_DIR", "").strip() or Path.home() / ".claude") / "projects",
+            )
+            _out(text + "\n" if text else "")
         else:
             return _fail(_USAGE)
         return 0

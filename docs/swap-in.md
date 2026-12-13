@@ -78,6 +78,20 @@ The 11 files:
 10. `tutor.md`
 11. `git-repo-maintainer.md`: if you already have a file of this name, it is **overwritten**; your old version is in `<BACKUP_DIR>\agents`.
 
+The shared agent `prompt-engineer` writes and edits agent instruction files. Skip it if you already installed it with the local-AI pack. First check for a file of that name (read-only):
+
+```powershell
+Test-Path "<CLAUDE_HOME>\agents\prompt-engineer.md"
+```
+
+`True` means the copy below **overwrites** your file; your old version is in `<BACKUP_DIR>\agents`. The installer, by contrast, keeps your file unless you choose to replace it.
+
+```powershell
+Copy-Item "<STACK_DIR>\common\agents\prompt-engineer.md" "<CLAUDE_HOME>\agents\"
+```
+
+Adds the agent `prompt-engineer`; touches no other file; undo by deleting it, or by restoring your old copy from `<BACKUP_DIR>\agents`.
+
 Start a new session and run `/agents`. Continue only if all 11 new agents are listed.
 
 ## Step 3: install the skills
@@ -156,7 +170,7 @@ Start a new session and run `/agents`: the 8 old names are no longer listed.
 Remove-Item "<CLAUDE_HOME>\agents\jvm-*.md","<CLAUDE_HOME>\agents\spring-engineer.md","<CLAUDE_HOME>\agents\tutor.md"
 ```
 
-Deletes the new agent files; does not touch the other agents; undo by repeating Step 2. Check the matched list with `Get-ChildItem` first if you had your own `jvm-*` agents. If you had no `git-repo-maintainer.md` before Step 2, also delete that file.
+Deletes the new agent files; does not touch the other agents; undo by repeating Step 2. Check the matched list with `Get-ChildItem` first if you had your own `jvm-*` agents. If you had no `git-repo-maintainer.md` before Step 2, also delete that file; the same goes for `prompt-engineer.md`, unless the local-AI pack still uses it.
 
 ```powershell
 Copy-Item "<BACKUP_DIR>\agents\*" "<CLAUDE_HOME>\agents\" -Recurse -Force

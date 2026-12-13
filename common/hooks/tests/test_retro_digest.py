@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -227,6 +228,51 @@ class TestSafety(_Case):
         retro = self.dd / "retro"
         for p in new:
             self.assertTrue(p == retro or retro in p.parents or p == self.dd / "reviewed.json", p)
+
+
+class TestPastDecisions(_Case):
+    HEAD = "| Date | Advice | Decision |\n|---|---|---|\n"
+
+    def build_with(self, decisions: str | None) -> str:
+        self.add_wl(wl_row(_ts(1)))
+        if decisions is not None:
+            (self.dd / "retro").mkdir(exist_ok=True)
+            (self.dd / "retro" / "decisions.md").write_text(decisions, encoding="utf-8")
+        rd.build(self.dd, {}, now=NOW)
+        return self.digest_text().split("Past decisions", 1)[1]
+
+    def test_present_wrapped_and_redacted(self):
+        token = "hf_" + "B" * 30
+        section = self.build_with(self.HEAD + f"| 2026-12-01 | R1: tag every run {token} | rejected |\n")
+        self.assertIn("R1: tag every run", section)
+        self.assertIn("rejected", section)
+        self.assertNotIn(token, section)
+        self.assertRegex(section, r"<<<UNTRUSTED-DATA BEGIN [0-9a-f]{32}>>>[\s\S]*R1:[\s\S]*"
+                                  r"<<<UNTRUSTED-DATA END [0-9a-f]{32}>>>")
+
+    def test_absent(self):
+        section = self.build_with(None)
+        self.assertIn("(none)", section)
+        self.assertNotIn("UNTRUSTED-DATA", section)
+
+    def test_capped_newest_kept(self):
+        rows = "".join(f"| 2026-11-01 | R{i:04d}: " + "x" * 200 + " | accepted |\n" for i in range(400))
+        section = self.build_with(self.HEAD + rows)
+        self.assertIn("R0399:", section)
+        self.assertNotIn("R0000:", section)
+        self.assertIn("(older rows cut)", section)
+        self.assertLessEqual(len(section), rd.DECISIONS_CAP + 1024)
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows-only")
+    def test_reparse_point_not_read(self):
+        outside = self.dd.parent / "outside"
+        outside.mkdir()
+        (outside / "decisions.md").write_text(self.HEAD + "| 2026-12-01 | R1: FOREIGN | x |\n", encoding="utf-8")
+        proc = subprocess.run(["cmd", "/c", "mklink", "/J", str(self.dd / "retro"), str(outside)],
+                              capture_output=True, timeout=30)
+        if proc.returncode != 0:
+            self.skipTest("cannot create a junction here")
+        self.assertNotIn("FOREIGN", self.build_with(None))
 
 
 class TestCli(_Case):

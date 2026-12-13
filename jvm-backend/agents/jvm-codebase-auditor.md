@@ -88,5 +88,6 @@ Write the final message (headings too) in the user's language (that of the reque
 7. **Pre-existing problems** - a separate list of defects already present (failing tests, build warnings that break builds, known bugs), one line each.
 8. **Recommended next steps** - ordered; each item names exactly one owner agent from the table above.
 9. **Open questions** - what only the user or the client can answer.
+10. **For STATE.md / HANDOFF.md** - per COMMERCIAL.md "Project memory"; omit when empty.
 
 No praise or filler. Do not propose a wholesale rewrite; recommend small, reviewable steps.

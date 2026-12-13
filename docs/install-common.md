@@ -87,10 +87,10 @@ New-Item -ItemType Directory -Force "<HOOKS_DIR>"
 Creates `<CLAUDE_HOME>/agent-stack/hooks`; touches nothing else; undo by deleting `<CLAUDE_HOME>\agent-stack`.
 
 ```powershell
-Copy-Item "<STACK_DIR>\common\hooks\agent_stack_common.py","<STACK_DIR>\common\hooks\agent_log.py","<STACK_DIR>\common\hooks\agent_stack_cli.py","<STACK_DIR>\common\hooks\state_tool.py","<STACK_DIR>\common\hooks\retro_digest.py","<STACK_DIR>\common\hooks\retro_guard.py" "<HOOKS_DIR>/"
+Copy-Item "<STACK_DIR>\common\hooks\agent_stack_common.py","<STACK_DIR>\common\hooks\agent_log.py","<STACK_DIR>\common\hooks\agent_stack_cli.py","<STACK_DIR>\common\hooks\state_tool.py","<STACK_DIR>\common\hooks\session_recover.py","<STACK_DIR>\common\hooks\retro_digest.py","<STACK_DIR>\common\hooks\retro_guard.py" "<HOOKS_DIR>/"
 ```
 
-Copies exactly these 6 files (no tests); touches no other file; undo by deleting them.
+Copies exactly these 7 files (no tests); touches no other file; undo by deleting them. `session_recover.py` is what `/jvm` and `/local-ai` use to find sessions that ended without `/memorize` ([privacy.md](privacy.md#where)). It cannot recover everything: if two sessions of one project run at the same time and the later one saves the notes, the work the other session did before that save is not recovered.
 
 ```powershell
 Copy-Item -Recurse "<STACK_DIR>\common\hooks\github_guard" "<HOOKS_DIR>/github_guard"
@@ -284,7 +284,7 @@ Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`. The kill s
 ## 12. Rollback
 
 1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
-2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `retro-review.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 6 hook files, `explain_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
+2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `retro-review.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 7 hook files, `explain_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
 3. If you did Step 9, delete the pasted block from your `CLAUDE.md`. If you did Step 14, also follow its "Remove" part.
 4. Optionally delete the data or the whole `<CLAUDE_HOME>\agent-stack` folder (not recoverable).
 5. Close and restart **every** open Claude Code session (this applies after `install.py --uninstall` too). [VERIFY] whether a running session reloads changed hooks: if it does not, it may still run the removed guard, and with the script gone Python exits with code 2, which blocks every command, GitHub MCP call and file edit there.

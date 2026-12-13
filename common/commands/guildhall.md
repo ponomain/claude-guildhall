@@ -11,18 +11,18 @@ Reply in the user's language with the overview below. Run no tools and launch no
 
 <!-- part:jvm -->
 ## JVM
-- `/jvm [status | <new task>]`: resume Java/Kotlin backend work; shows saved notes and asks what to continue.
+- `/jvm [status | <new task>]`: resume Java/Kotlin backend work; shows saved notes and asks what to continue. It also reads this machine's Claude Code transcripts and adds work from earlier sessions that ended without `/memorize jvm` to the notes (not when logging is off).
 - `/memorize jvm`: save the `/jvm` notes before `/clear` or a new session.
 - Agents: 11 (`jvm-*`, `tutor`, `git-repo-maintainer`) and 8 skills; Android and Kotlin Multiplatform are out of scope.
-- Records: `/jvm` saved notes per project. Setup doc: `docs\swap-in.md`.
+- Records: `/jvm` saved notes per project. Agents propose lines for the project's `STATE.md`/`HANDOFF.md`; `/jvm` adds them only after your yes and creates either file only if you agree. Setup doc: `docs\swap-in.md`.
 
 <!-- /part -->
 <!-- part:local-ai -->
 ## Local AI
-- `/local-ai [status | <new task>]`: resume work on a local-model app; shows saved notes and asks what to continue.
+- `/local-ai [status | <new task>]`: resume work on a local-model app; shows saved notes and asks what to continue. It also reads this machine's Claude Code transcripts and adds work from earlier sessions that ended without `/memorize local-ai` to the notes (not when logging is off).
 - `/memorize local-ai`: save the `/local-ai` notes before `/clear` or a new session.
 - Agents: 9 (`local-ai-app-*`) and 15 skills for apps that run a model on your own GPU or CPU.
-- Records: `/local-ai` saved notes per project. Setup doc: `docs\swap-in-local-ai.md`.
+- Records: `/local-ai` saved notes per project. Agents propose lines for the project's `STATE.md`/`HANDOFF.md`; `/local-ai` adds them only after your yes and creates either file only if you agree. Setup doc: `docs\swap-in-local-ai.md`.
 
 <!-- /part -->
 <!-- part:llm-app -->
@@ -54,6 +54,7 @@ Reply in the user's language with the overview below. Run no tools and launch no
 
 <!-- /part -->
 ## All parts
+- Shared agent, installed once with the JVM, Local AI or LLM apps part: `prompt-engineer` writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, `HANDOFF.md`, agent definitions).
 - Launch rule: the stack's commands have Claude announce each subagent launch and wait for your yes. To apply this everywhere, paste `common\CLAUDE.snippet.md` from the cloned folder into your `CLAUDE.md` yourself; the installer never edits it.
 - Data stays in `agent-stack\` inside your user-level `.claude` folder; the hooks and scripts make no network calls and write nothing into your projects. What a session or subagent reads from there goes to the model (Anthropic API). Nothing is deleted automatically. The `AGENT_STACK_DATA` variable can move the data folder, but counts only when the same path is listed in `~\.claude\agent-stack\data-dir.txt`.
 - Turn a part off: run `py install.py` again in the cloned folder and answer no for it.

@@ -28,6 +28,8 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 | `guard` | checks on GitHub writes and destructive commands; subagents must explain their commands | yes |
 | `tokens` | token report per session, `/token-review`; adds `logging` | no |
 
+`jvm`, `local-ai` and `llm-app` also install one shared agent, `prompt-engineer`, which writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, agent definitions).
+
 ## Start
 
 1. Restart Claude Code.
@@ -40,6 +42,7 @@ The stack's commands name each subagent before launching it and wait for your ye
 
 - Files are added to your user-level `.claude` folder, so the agents and skills appear in every Claude Code session.
 - `logging`, `guard` and `tokens` add hooks to `settings.json`, after backing it up. `CLAUDE.md` is never edited.
+- In a project, `/jvm` and `/local-ai` add agents' proposed lines to `STATE.md` or `HANDOFF.md` only after your yes, and create a missing one only if you also agree to a new file ([details](docs/workflows.md)). They commit nothing.
 - A same-named file of yours is kept unless you choose to replace it; then your copy goes to `agent-stack\backup\`.
 - With `guard`, Claude Code asks you for permission more often.
 
@@ -48,6 +51,7 @@ The stack's commands name each subagent before launching it and wait for your ye
 - With `logging`: your prompts and subagent runs, for every project you have not excluded, in `agent-stack\` inside `.claude`.
 - Secrets are redacted on a best-effort basis only, so treat the logs as private; they are never deleted automatically.
 - The hooks make no network calls, but anything Claude reads from that folder (digests, saved notes) goes to the model.
+- `/jvm` and `/local-ai` read this machine's Claude Code transcripts to find earlier sessions that ended without `/memorize`, and send an extract of them, secrets redacted, to the model. It skips excluded projects (`/privacy exclude`) and does not run with logging off (`/privacy off` or `AGENT_STACK_LOG=off`).
 - `/privacy exclude` stops logging for a project but does not erase what is already logged or reported.
 - `/privacy forget` cannot be undone and leaves `reports\`, `retro\`, `state\` and `usage\` in place.
 - With `tokens`, exclusion does not filter free text: a client name in a subagent description elsewhere still reaches the reports.
