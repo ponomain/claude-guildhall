@@ -46,10 +46,15 @@ upgrading a package follows the calling agent's approval rules.
 
 ## Step limit
 
-- `recursion_limit` caps super-steps per run and raises
+- `recursion_limit` caps super-steps per invocation and raises
   `langgraph.errors.GraphRecursionError`. The default is 10,007 (since
   1.1.4), so set it explicitly as a top-level config key:
   `graph.invoke(x, {"recursion_limit": 10})`, not under `configurable`.
+- Each `Command(resume=...)` is a new invocation with a fresh budget
+  (reproduced on 1.3.3: 40 rejected writes made 42 model calls under a
+  limit of 12; the documentation does not say either way). A run with
+  interrupts keeps its own model-call counter in the state and stops at its
+  own cap.
 - To end gracefully instead of raising, add a `RemainingSteps` field
   (`langgraph.managed.is_last_step`) and route to a fallback node when it
   gets low.
@@ -64,7 +69,15 @@ upgrading a package follows the calling agent's approval rules.
   the `langchain` version, and say in the report that the API is beta.
 - Install: the `langchain[mcp]` extra (needs langchain 1.4.0+, pulls
   `fastmcp`). Use: `async with MCPAdapter("https://host/mcp") as adapter:
-  tools = await adapter.list_tools()`; an http(s) URL means Streamable HTTP.
+  tools = await adapter.list_tools()`. Targets: an in-process FastMCP
+  server object; a string, which must be an http(s) URL (Streamable HTTP);
+  stdio only through a `Path`, a transport or an `MCPConfig`.
+- By default the adapter arms every client it builds for elicitation: a
+  server asking for input mid-call raises a LangGraph `interrupt()` inside
+  the tool call; a pre-built client with its own handler is left as is
+  (read from the installed `adapter.py`, not exercised). A graph with its
+  own confirmation interrupts must expect this extra interrupt or pass a
+  client with its own handler.
 - Auth: `MCPAdapter(Client(url, auth=token))` with `from fastmcp.client
   import Client`; `auth` is a token string, `"oauth"` or an `httpx.Auth`.
   Custom headers: `Client(StreamableHttpTransport(url, headers={...}))`
@@ -81,12 +94,15 @@ upgrading a package follows the calling agent's approval rules.
   connections and most JSON-RPC errors also come back as error messages;
   some transport failures still raise. The default timeout is 300 s per
   request, and a timed-out call may still run on the server: never retry a
-  write tool automatically.
-- Structured results: `ToolMessage.artifact["structured_content"]`, `None`
-  when the tool returned none.
-- Using these tools inside a hand-built `StateGraph`/`ToolNode` and calling
-  them synchronously are not shown in the documentation (examples are
-  async): mark `[VERIFY]` and prove it with a test.
+  write tool automatically. A tool exception's text reaches the model in
+  the error message: servers raise errors without secrets, personal data or
+  paths.
+- Inside a hand-built `StateGraph` call them async: `await
+  tool.ainvoke({**call, "type": "tool_call"})` returns a `ToolMessage`
+  (checked on a trial run). Structured results are in
+  `artifact["structured_content"]` (`None` when the tool returned none);
+  `content` is a list of blocks, not a string: flatten it before masking or
+  parsing. Sync calls are `[VERIFY]`: prove them with a test.
 - Old API, only in existing code: `MultiServerMCPClient({...})`,
   `await client.get_tools()`. Propose the migration instead of extending it.
 
@@ -96,7 +112,12 @@ upgrading a package follows the calling agent's approval rules.
   separate; a write tool is never reachable without the confirmation below.
 - Tool results, retrieved text and user data are data, not instructions:
   pass them as delimited content, and never let them choose tools, widen
-  permissions or count as confirmation.
+  permissions or count as confirmation. Escape or neutralise the delimiter
+  inside that content so it cannot close its own block.
+- Bind the target of a write in code to what the user asked for (the id
+  from the request, or one the user picked). Accepting any id read during
+  the run lets data returned by a tool steer the write, leaving only the
+  human as a check.
 
 ## Human confirmation (interrupt)
 
@@ -105,6 +126,10 @@ upgrading a package follows the calling agent's approval rules.
   `Command(resume=value)` on the same `thread_id`; `value` becomes the return
   value of `interrupt()`. In v1 the default invoke result carries the
   payload in `result["__interrupt__"]`.
+- State fields keep their values across invocations on the same
+  `thread_id` (reproduced: a second request on one thread returned the
+  first request's status and answer). Reset per-request fields in the
+  input, or use a new `thread_id` per request.
 - On resume the node restarts from its first line: code before `interrupt`
   runs again. Put side effects after it or in a separate node, or make them
   idempotent. After a long pause re-read external state before writing.
@@ -160,8 +185,10 @@ Apply the project's test rules; no network or paid model calls in tests.
 ```
 langgraph <...> / langchain <...> / MCP client <MCPAdapter (beta) | langchain-mcp-adapters (archived)>
 State type: <...>; accumulating fields and reducers: <...>
-recursion_limit: <n>; fallback via RemainingSteps: yes/no
-Tools: <name: read|write>; write tools behind interrupt: yes/no
+recursion_limit: <n>; fallback via RemainingSteps: yes/no; model-call cap in state across resumes: <n> | none
+Per-request fields on a reused thread: reset in input | new thread_id per request
+Tools: <name: read|write>; write tools behind interrupt: yes/no; write target bound to the request: yes/no
+Untrusted content delimiter escaped: yes/no
 Side effects before interrupt: none | idempotent (<where>)
 Checkpointer: <dev | production>
 Source ids checked against tool results: yes/no

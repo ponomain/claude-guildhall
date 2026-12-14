@@ -61,12 +61,16 @@ rules.
   `uv run python -m evals`) runs the whole set, writes a results file, and
   exits non-zero when a metric falls below its threshold. Thresholds live
   in a config file a human approves, like expected answers.
+- With no approved cases the command has nothing to check: it reports that
+  and exits non-zero, never passes. Gating unapproved cases is an explicit
+  development flag, never used in CI; its results are labelled unapproved.
 - Whether `langfuse.run_experiment(data=...)` works with no Langfuse server
   or keys is not verified. Keep the local runner independent of Langfuse;
   uploading results is an optional step that needs keys.
 - Tests and evals use a fake model by default; a run against a paid model
   is started only when the user or brief allows it, with the spend limit
-  below active.
+  below active. `GenericFakeChatModel` reports usage only when the scripted
+  message carries `usage_metadata`: set it in spend-limit tests.
 
 ## Langfuse experiments
 
@@ -159,15 +163,21 @@ the budget before each model call, and stop with a clear error or a
 fallback answer when it would be exceeded. Test that a run over budget makes
 no further model calls.
 
+The limit fails closed: a response without `usage_metadata` counts as the
+per-call maximum, not zero (counting it as zero, the budget never ran out in
+a trial). Pass that maximum to the model as its token cap (`max_tokens` or
+the provider's equivalent); otherwise the worst-case estimate is not
+enforced.
+
 ## Checklist (copy into the report)
 
 ```
 langfuse SDK <...> / server <version or Cloud>; OTel SDK <...>
 Cases: <n> approved, <n> unapproved; tags: <...>; expected answers changed: none | <ids, approved by>
 Metrics: <deterministic list>; model-graded: <judge model> | none
-Command: <...>; thresholds file: <...>; result vs baseline: <pass->fail ids>
+Command: <...>; thresholds file: <...>; result vs baseline: <pass->fail ids>; no approved cases: exits non-zero yes/no
 Tracing: CallbackHandler | OTLP; flush on exit: yes/no
 Masking: mask_otel_spans fields <...>; test: PASS/FAIL
-Spend limit: <mechanism>, budget <...>; over-budget test: PASS/FAIL
+Spend limit: <mechanism>, budget <...>; missing usage counted as per-call max, passed as token cap: yes/no; over-budget test: PASS/FAIL
 [VERIFY] items: <...>
 ```
