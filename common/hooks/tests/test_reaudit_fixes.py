@@ -40,8 +40,6 @@ def _make_junction(link: Path, target: Path) -> bool:
     return proc.returncode == 0 and link.exists()
 
 
-# ---------------------------------------------------------------- 1. linear trim before redaction
-
 class TrimCostTests(unittest.TestCase):
     LIMIT = agent_log.PROMPT_MAX
 
@@ -86,8 +84,6 @@ class TrimCostTests(unittest.TestCase):
                 self.assertIn(common.REDACTED, out)
 
 
-# ---------------------------------------------------------------- 2. section forgery via splitlines
-
 class SectionForgeryTests(unittest.TestCase):
     SEPARATORS = ("\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e")
 
@@ -126,8 +122,6 @@ class SectionForgeryTests(unittest.TestCase):
         self.assertEqual(self._goal(), body)
 
 
-# ---------------------------------------------------------------- 3. hardlinked inbox entry
-
 class HardlinkInboxTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -165,8 +159,6 @@ class HardlinkInboxTests(unittest.TestCase):
         self.assertEqual(self._run(["set", "jvm", SLUG, "Goal", "--from-inbox", p.name])[0], 0)
         self.assertIn("plain", state_tool.get(self.dd, "jvm", SLUG))
 
-
-# ---------------------------------------------------------------- 4. guard.log reparse point
 
 @unittest.skipUnless(os.name == "nt", "junctions are Windows-only")
 class GuardLogReparseTests(unittest.TestCase):
@@ -221,8 +213,6 @@ class GuardLogReparseTests(unittest.TestCase):
         self.assertEqual(self._guard(log, "Read", self.digest), (0, b""))
         self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 1)
 
-
-# ---------------------------------------------------------------- 5. redaction gaps
 
 class RedactGapTests(unittest.TestCase):
     def test_quoted_authorization_headers(self):

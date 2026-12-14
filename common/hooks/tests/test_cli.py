@@ -227,12 +227,12 @@ class ExcludeAndToggleTests(CliTestCase):
         self.assertEqual(self.run_cli("exclude", "remove", str(proj))[0], 0)
 
     def test_exclude_add_relative_path_is_refused(self):
-        # was: stored absolute against the cwd; now refused (privacy audit L2, see test_privacy_audit_fixes).
+        # privacy audit L2, see test_privacy_audit_fixes
         self.assertEqual(self.run_cli("exclude", "add", "some-relative-dir")[0], 2)
         self.assertFalse((self.dd / common.EXCLUDE_FILE).exists())
 
     def test_exclude_list_rejects_extra_usage_errors(self):
-        # add/remove without a path now use the current project root (see test_cli_forget.py).
+        # without a path, add/remove use the current project root (see test_cli_forget.py)
         self.assertEqual(self.run_cli("exclude", "drop")[0], 2)
 
     def test_off_on_toggle(self):

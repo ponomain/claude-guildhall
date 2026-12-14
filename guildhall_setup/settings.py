@@ -1,32 +1,8 @@
 """Reading, merging and writing the user-level Claude Code `settings.json`.
 
-Decisions:
-- Hooks use the exec form: `command` is the python.exe path, `args` the argument list. Claude Code
-  spawns it without a shell (needs Claude Code 2.1.139+, which added `args`), so the hooks also run
-  where shell-form commands would go through PowerShell. A hook without `args` is shell form; the
-  words of its `command` are read with simple quote rules, only to recognise our older entries.
-- The only source of hook entries is `common/settings.example.json` (`hooks_from_example`), which
-  must be exec form. Tokens are substituted as plain strings (no quoting needed; control characters
-  are refused). The part of an entry follows from its script name (SCRIPT_PARTS); an unknown script
-  raises, so a new hook in the example cannot be installed under the wrong part.
-- Identity of a hook ("already connected"): event + matcher + script path + arguments, in either
-  form. The Python path is not part of it, so a manual install with another python.exe is not
-  duplicated. Paths are compared with `\\` -> `/`, repeated slashes collapsed and case folded.
-- `merge` appends one group per new entry. An existing exec-form entry with the same identity counts
-  as connected. A shell-form one is ours from an older install or the older manual docs: the first
-  is converted in place (installer's python.exe and args; matcher, timeout and other keys kept), any
-  further shell-form copy is dropped. Nothing else is edited or reordered.
-- `onFailure` (Claude Code 2.1.295+; "block" makes a hook that cannot start, crashes, times out or
-  prints invalid output block the call instead of letting it through): copied from the example into
-  new entries; `apply_on_failure` adds it to already-connected ones that lack it and reports, but
-  never changes, a different value the user set. `hooks_from_example(..., on_failure=False)` drops it.
-  It is not part of a hook's identity, so `remove` and `stale_entries` ignore it.
-- `remove` deletes hooks whose event, matcher and whole word list (python, script, arguments;
-  normalized) match a listed entry, in either form, then drops groups it emptied, then empty event
-  arrays, then an empty `hooks` object.
-- Unexpected shapes (`hooks` not an object, an event not a list, ...) raise SettingsError before any
-  change. `load` accepts a UTF-8 byte-order mark; `write_atomic` writes UTF-8 without one via a
-  temp file in the same folder and `os.replace`, and refuses a settings file that is a link.
+Hooks use the exec form (`command` = python.exe, `args`), so no shell is involved. A hook's
+identity is event + matcher + script + arguments, not the python path or `onFailure`; older
+shell-form entries are recognised only to convert or remove them. What a merge changes: docs/install-common.md.
 """
 from __future__ import annotations
 
@@ -320,10 +296,8 @@ def matching_hooks(settings: dict, entry: HookEntry) -> list[dict]:
 
 def apply_on_failure(settings: dict, entries: list[HookEntry]
                      ) -> tuple[dict, list[HookEntry], list[tuple[HookEntry, object]]]:
-    """Add `onFailure` to already-present hooks of entries that ask for it.
-
-    Returns (new settings, entries whose hooks got the key, (entry, value) for hooks that already
-    hold another value: the user's own choice, kept and reported, never changed)."""
+    """Add `onFailure` to already-present hooks that lack it. Returns (new settings, entries that got
+    it, (entry, value) pairs where the user set another value, which is kept)."""
     check_shape(settings)
     out = copy.deepcopy(settings)
     added: list[HookEntry] = []

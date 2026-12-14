@@ -1,31 +1,8 @@
-"""agent-stack hook entry point: ai-log (prompts) and worklog (subagent runs).
+"""agent-stack hook: `prompt` writes the ai-log, `subagent-stop` the worklog; `stop` is a no-op.
 
-Usage (hook command): <PY> -I agent_log.py <subcommand>   with the hook JSON on stdin.
-`main(argv, stdin)` takes argv WITHOUT the program name (argv[0] = subcommand).
-
-Subcommands:
-- prompt         UserPromptSubmit -> <DATA_DIR>/ai-log/<slug>/<YYYY-MM-DD, UTC>.jsonl
-- subagent-stop  SubagentStop     -> <DATA_DIR>/worklog/<YYYY-MM of the run's last timestamp>.jsonl
-- stop           Stop             -> no-op (kept so existing settings entries stay valid)
-
-Contract: always returns 0 and prints nothing (UserPromptSubmit stdout is injected into the
-model context). Every error is swallowed and recorded via log_error. Overall deadline 5 s.
-Facts about stdin fields and transcript layout: docs/hook-schema.md. Fields marked [VERIFY]
-there are parsed defensively: a missing or malformed required field skips the row.
-
-Decisions:
-- Kill switch and the ai-log exclude list apply to both subcommands (a worklog summary can
-  carry client details just like a prompt).
-- A prompt whose first token is `/privacy` (any case, after optional whitespace) is never logged:
-  its arguments are client project paths. `/jvm` and `/local-ai` prompts are logged as usual.
-- tag stores the name inside `[wl:<name>]`, without the brackets.
-- Text is redacted before it is capped; for oversized input a generous prefix is redacted
-  with its trailing non-space run dropped, so a token cut at the boundary cannot survive.
-- Worklog file month = month of the run's last transcript timestamp, so a repeated call for
-  the same run always checks (idempotency) the same file.
-- Containment: session/agent ids must fullmatch [A-Za-z0-9._-]{1,128} without `..`; the subagent
-  transcript (stdin field or derived) must be `agent-*.jsonl` resolving inside
-  `<dir of transcript_path>/<session>/subagents/`, else no row. Stdin over 2 MB is skipped.
+Always returns 0 and prints nothing: UserPromptSubmit stdout is injected into the model context.
+A missing or malformed field skips the row (fields: docs/hook-schema.md). A subagent transcript
+must resolve inside <session>/subagents/, and stdin over 2 MB is skipped.
 """
 from __future__ import annotations
 
@@ -96,11 +73,8 @@ def _str_field(payload: dict, key: str) -> str:
 
 
 def _drop_trailing_token(text: str) -> str:
-    """Drop the trailing non-whitespace run (a token possibly cut at the window edge).
-
-    Backward scan: O(length of that run). A `\\S+\\Z` regex search is O(n^2) on one long run
-    (re-tried from every start position; 80K chars took >10 s). str.isspace() == regex `\\s`.
-    """
+    """Drop the trailing non-whitespace run, a token possibly cut at the window edge. A backward
+    scan, because a `\\S+\\Z` search is O(n^2) on one long run (80K chars took over 10 s)."""
     end = len(text)
     while end and not text[end - 1].isspace():
         end -= 1
@@ -108,11 +82,11 @@ def _drop_trailing_token(text: str) -> str:
 
 
 def _redact_capped(text: str, limit: int) -> tuple[str, bool]:
-    """Redact, then cap to `limit` chars. Returns (text, truncated)."""
+    """Redact, then cap to `limit` chars, so a cut cannot split a secret. Returns (text, truncated)."""
     truncated = False
     window = limit * REDACT_WINDOW
     if len(text) > window:
-        text = _drop_trailing_token(text[:window])  # drop a possibly cut token
+        text = _drop_trailing_token(text[:window])
         truncated = True
     text = common.redact(text)
     if len(text) > limit:
@@ -121,15 +95,13 @@ def _redact_capped(text: str, limit: int) -> tuple[str, bool]:
     return text, truncated
 
 
-# ---------------------------------------------------------------- prompt
-
 def _cmd_prompt(payload: dict, dd: Path, clock: _Clock) -> None:
     prompt = payload.get("prompt")
     cwd = _str_field(payload, "cwd")
     if not isinstance(prompt, str) or not cwd:
         return
     if _PRIVACY_CMD_RE.match(prompt):
-        return  # /privacy arguments name client project paths: never logged
+        return
     if not common.logging_enabled(dd) or common.is_excluded(dd, cwd):
         return
     if common.is_agent_generated(prompt):
@@ -142,8 +114,6 @@ def _cmd_prompt(payload: dict, dd: Path, clock: _Clock) -> None:
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     common.append_jsonl(dd / "ai-log" / common.project_slug(cwd) / f"{day}.jsonl", row)
 
-
-# ---------------------------------------------------------------- subagent-stop
 
 def _parse_line(line: bytes):
     try:
@@ -353,6 +323,7 @@ def _cmd_subagent_stop(payload: dict, dd: Path, clock: _Clock) -> None:
     duration = int(round((last - first).total_seconds())) if first and last else None
 
     key = f"{session}:{agent_id}:{scan.last_ts}"
+    # The run's own month, so a repeated call for the run checks the same file for its key.
     month = last.strftime("%Y-%m") if last else datetime.now(timezone.utc).strftime("%Y-%m")
     target = dd / "worklog" / f"{month}.jsonl"
     clock.check()
@@ -376,14 +347,8 @@ def _cmd_subagent_stop(payload: dict, dd: Path, clock: _Clock) -> None:
     common.append_jsonl(target, row)
 
 
-# ---------------------------------------------------------------- stop
-
 def _cmd_stop(payload: dict, dd: Path, clock: _Clock) -> None:
-    """Main-session turn end: deliberately a no-op.
-
-    Kept so a settings.json entry wired to `stop` stays valid; the worklog is written per
-    subagent run by `subagent-stop`, and prompts by `prompt`.
-    """
+    """No-op, kept so a settings.json entry wired to `stop` stays valid."""
     return None
 
 

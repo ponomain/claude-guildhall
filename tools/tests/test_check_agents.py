@@ -449,7 +449,6 @@ class CheckAgentsTest(unittest.TestCase):
         self.write_agent("jvm-engineer", agent_text("jvm-engineer"))
         self.assertNotIn("R9", self.rules(run_checks(self.agents)))
 
-    # ---- skills (R10, R11, R7 on skill files) ----
 
     def skills_dir(self) -> Path:
         path = self.root / "skills"
@@ -690,12 +689,10 @@ class CommonLayerTest(unittest.TestCase):
     def files(self, rule: str) -> list[str]:
         return sorted(f.file for f in self.rule(rule))
 
-    # --- generic -----------------------------------------------------------
     def test_empty_common_has_no_findings(self) -> None:
         (self.root / "common").mkdir()
         self.assertEqual(check_agents.check_common(self.root), [])
 
-    # --- R17 ---------------------------------------------------------------
     def test_r17_missing_disable_model_invocation(self) -> None:
         self.put("common/commands/a.md", "---\ndescription: d\n---\n\nBody\n")
         self.assertEqual(self.files("R17"), ["common/commands/a.md"])
@@ -712,7 +709,6 @@ class CommonLayerTest(unittest.TestCase):
         self.put("common/commands/a.md", "Just text.\n")
         self.assertEqual(self.files("R17"), ["common/commands/a.md"])
 
-    # --- R18 ---------------------------------------------------------------
     RETRO = "common/agents/retro-analyst.md"
 
     def test_r18_forbidden_tool_bash(self) -> None:
@@ -757,7 +753,6 @@ class CommonLayerTest(unittest.TestCase):
         self.put("common/commands/a.md", GOOD_COMMAND)
         self.assertEqual(self.rule("R18"), [])
 
-    # --- R19 ---------------------------------------------------------------
     def test_r19_network_imports(self) -> None:
         for i, stmt in enumerate([
             "import urllib.request", "from http.client import HTTPConnection", "import socket",
@@ -800,7 +795,6 @@ class CommonLayerTest(unittest.TestCase):
         self.put("common/hooks/state_tool.py", "import re\nimport httpx_like_name\n")
         self.assertEqual(self.rule("R19"), [])
 
-    # --- R20 ---------------------------------------------------------------
     GENERIC = {
         "user path": "See C:\\Users\\realname\\x.\n",
         "mail": "write to someone@corp.io\n",
@@ -849,7 +843,6 @@ class CommonLayerTest(unittest.TestCase):
         self.put("common/settings.example.json", '{"command": "<PY>"}\n')
         self.assertEqual(self.rule("R20"), [])
 
-    # --- R21 ---------------------------------------------------------------
     T1 = "common/hooks/tests/test_a.py"
     T2 = "common/hooks/github_guard/tests/test_b.py"
 
@@ -910,7 +903,6 @@ class CommonLayerTest(unittest.TestCase):
         self.put("common/hooks/h.py", "x = '/home/realname'\n")
         self.assertEqual(self.rule("R21"), [])
 
-    # --- R22 ---------------------------------------------------------------
     TOKEN = "announce-before-launch"
     R22_CMDS = ("jvm.md", "local-ai.md", "retro-review.md")
 
@@ -987,7 +979,6 @@ class CommonLayerTest(unittest.TestCase):
         self.put("docs/install-common.md", "Nothing.\n")
         self.assertEqual(check_agents.check_common(self.root), [])
 
-    # --- R23 ---------------------------------------------------------------
     PRIVACY_MARKER = "first-run-privacy-question"
 
     def make_r23_tree(self) -> None:
@@ -1057,7 +1048,6 @@ class CommonLayerTest(unittest.TestCase):
         self.put("common/commands/a.md", GOOD_COMMAND)
         self.assertEqual(self.rule("R23"), [])
 
-    # --- R24 ---------------------------------------------------------------
     PRIVACY_COMMAND = (
         "---\ndescription: Privacy controls.\nargument-hint: \"[forget|exclude] [<path>]\"\n"
         "disable-model-invocation: true\n---\n\nRun `forget` or `exclude add`. Then `forget --delete --expect-slug <slug>`.\n"
@@ -1182,7 +1172,6 @@ class CommonLayerTest(unittest.TestCase):
         self.put("common/commands/a.md", GOOD_COMMAND)
         self.assertEqual(self.rule("R24"), [])
 
-    # --- CLI ---------------------------------------------------------------
     def make_repo(self) -> None:
         agents = self.root / "jvm-backend" / "agents"
         agents.mkdir(parents=True)

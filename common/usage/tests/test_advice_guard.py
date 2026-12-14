@@ -1,11 +1,7 @@
-"""Tests for usage/advice_guard.py (token-review spec 8a; agent-stack P4 task 5a).
+"""Tests for usage/advice_guard.py, in a temp folder, never the real ~/.claude or data dir.
 
-Fixture layout under a temp folder (never the real ~/.claude or data dir):
-  data/  -- stands for <DATA_DIR>; the analyst's folder is data/usage/advice
-  home/  -- stands for the user's home; only a few files under home/.claude are readable
-  eng/, scr/ -- the two author-specific roots the guard used to allow; now decoys that must be
-                denied (task 5a narrowed the file set, it must never widen it again)
-  secret/ -- target for junction escapes
+data/ stands for <DATA_DIR> and home/ for the user's home. eng/ and scr/ are roots an older guard
+allowed; they must stay denied. secret/ is the target of junction escapes.
 """
 import ctypes
 import json
@@ -44,7 +40,7 @@ FILES = [
     HC + "/settings.json",
     HC + "/agents/prompt-engineer.md", HC + "/agents/other.md", HC + "/agents/sub/x.md",
     HC + "/.credentials.json",
-    # former author-specific roots (allowed before task 5a, denied now)
+    # author-specific roots an older guard allowed; denied
     "eng/CLAUDE.md", "eng/plan-template.md", "eng/usage-plan.md", "eng/WORKLOG.md",
     "eng/.claude/agents/x.md", "eng/.claude/skills/s/SKILL.md", "eng/.claude/commands/c.md",
     "scr/CLAUDE.md", "scr/.claude/STATE.md", "scr/.claude/ref/a.md",
@@ -58,12 +54,12 @@ ALLOW = [("Read", ADV + "/digest.md"), ("Read", ADV + "/decisions.md"), ("Read",
          ("Write", ADV + "/2026-11-26_1530.md")]
 DENY = [("Read", "data/usage/usage_report.py"), ("Read", "data/errors.log"), ("Read", ADV + "/sub/x.md"),
         ("Read", ADV), ("Read", HC + "/agents/other.md"), ("Read", HC + "/agents/sub/x.md"),
-        # task 5b: no agent definition is readable any more, prompt-engineer.md included
+        # no agent definition is readable, prompt-engineer.md included
         ("Read", HC + "/agents/prompt-engineer.md"), ("Grep", HC + "/agents/prompt-engineer.md"),
         ("Read", HC + "/settings.json"), ("Read", HC + "/.credentials.json"), ("Read", "secret/x.md"),
         ("Grep", "data"), ("Grep", "data/usage"), ("Grep", ADV + "/sub"), ("Grep", HC),
         ("Grep", HC + "/agents"), ("Grep", HC + "/commands"), ("Grep", None),
-        # Grep recurses: a listed folder that has a subfolder is refused (task 8)
+        # Grep recurses: a listed folder that has a subfolder is refused
         ("Grep", ADV),
         ("Write", ADV + "/digest.md"), ("Write", ADV + "/decisions.md"),
         ("Write", ADV + "/state.json"), ("Write", ADV + "/2026-11-26_1530.md.bak"),
@@ -176,7 +172,7 @@ class TestDecide(GuardCase):
             self.assertFalse(d.allow, (tool, rel))
             self.assertRegex(d.reason, r"^[a-z_]+$")
 
-    def test_former_author_roots_denied(self):  # task 5a: the file set only shrank
+    def test_former_author_roots_denied(self):
         for rel in FORMER:
             for tool in ("Read", "Grep"):
                 self.assertFalse(self.decide(tool, self.p(rel)).allow, (tool, rel))
@@ -218,7 +214,7 @@ class TestDecide(GuardCase):
         self.assertTrue(self.decide("Read", self.hc.replace("\\", "/") + "/commands/h.md").allow)
         self.assertTrue(self.decide("Write", self.adv.upper() + "/2026-11-26_1530.md").allow)
 
-    def test_windows_path_forms(self):  # review focus 4
+    def test_windows_path_forms(self):
         # nonexistent targets
         self.assertEqual(self.decide("Read", self.p(HC + "/commands/nope.md")).reason, "missing")
         self.assertFalse(self.decide("Grep", self.p("data/nope")).allow)
@@ -244,7 +240,7 @@ class TestDecide(GuardCase):
         self.junction(cmd, self.tmp / "secret")
         self.assertFalse(self.decide("Read", str(cmd / "c.md")).allow)
 
-    def test_advice_folder_junction_denied(self):  # task 5a: the new root itself is a link
+    def test_advice_folder_junction_denied(self):
         adv = self.tmp / ADV
         shutil.rmtree(adv)
         (self.tmp / "secret" / "digest.md").write_text("x", encoding="utf-8")
@@ -317,7 +313,7 @@ class TestDecide(GuardCase):
             ag.decide(self.payload("Read", self.p(HC + "/CLAUDE.md")), bad)
 
 
-class TestAuditGate(GuardCase):  # security gate (task 8)
+class TestAuditGate(GuardCase):
     def test_grep_dir_contents_must_all_be_readable(self):
         advice = self.tmp / ADV
         shutil.rmtree(advice / "sub")
@@ -413,7 +409,7 @@ class TestGuardMain(GuardCase):
         self.assertEqual(rc, 2)
         self.assertRegex(err, r"^denied: [a-z_]+\n$")
 
-    def test_log_never_written_through_a_link(self):  # task 5a: fail closed on reparse points
+    def test_log_never_written_through_a_link(self):  # fail closed on reparse points
         adv = self.tmp / ADV
         shutil.rmtree(adv)
         self.junction(adv, self.tmp / "secret")
@@ -605,7 +601,7 @@ class TestConstants(unittest.TestCase):
         for bad in ("C:\\work\\demo", "/home/someone/x", "C--work-demo", "AppData"):  # self-check
             self.assertTrue(MACHINE_PATH_RE.search(bad), bad)
 
-    def test_not_agent_definitions(self):  # task 5b: the agents folder is not readable at all
+    def test_not_agent_definitions(self):  # the agents folder is not readable at all
         tmp = Path(tempfile.gettempdir())
         lists = ag._Lists(ag.Roots(data=tmp, home=tmp))
         self.assertFalse(any(os.path.basename(d) == "agents" for d in lists.read))

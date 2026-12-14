@@ -1,8 +1,7 @@
 """Tests for explain_guard.py (PermissionRequest hook; fictitious data only).
 
-Each test runs the real script in a subprocess under `python -I` with USERPROFILE, HOME and
-AGENT_STACK_DATA pointing into a fresh temp folder (listed in the fake home's data-dir.txt), so
-nothing reaches a real profile.
+Each test runs the real script under `python -I` with USERPROFILE, HOME and AGENT_STACK_DATA in a
+fresh temp folder, so nothing reaches a real profile.
 """
 import json
 import os

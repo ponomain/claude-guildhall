@@ -1,38 +1,8 @@
-"""PreToolUse barrier for the ``token-analyst`` agent (token-review spec 8a; agent-stack P4 task 5a).
-
-Declared in the agent's own frontmatter (``matcher: Read|Grep|Write``,
-``onFailure: block``), so it only runs while that agent runs. Default deny:
-anything not on the allow list, any malformed input and any error of this
-script exits 2. On exit 2 stderr carries only ``denied: <reason>`` -- the
-hook's stderr is shown to the agent, so no path, value or traceback may
-appear there.
-
-``<dd>`` is the agent-stack data dir, resolved by ``agent_stack_common.data_dir()`` exactly as
-the hooks resolve it; ``<home>`` is the user's home folder. Allowed (everything else is denied):
-- ``Read`` of any plain file directly in ``<dd>\\usage\\advice`` (digest, decisions, own reports);
-- ``Read`` of ``<home>\\.claude\\CLAUDE.md`` and ``<home>\\.claude\\commands\\*.md`` (no agent
-  definition is readable);
-- ``Grep`` of one of those files, or of the advice folder itself when every entry in it is a plain
-  readable file (no subfolder, link or canary);
-- ``Write`` of a new ``<YYYY-MM-DD_HHMM>.md`` directly in ``<dd>\\usage\\advice`` (which must exist).
-Each allowed folder is compared after resolving the request, so a symlink/junction anywhere on
-the way makes the request resolve elsewhere and be denied.
-
-The canary ``<dd>\\usage\\barrier-canary.txt`` is denied by name (any spelling, any folder) and
-logged with the ``canary`` flag. It is created by this script, never shipped: ``--ensure-canary``
-at setup, and lazily on every hook run (a failure there never changes a decision). It sits
-outside the advice folder, so an agent without this barrier reads its text instead of a deny.
-
-Every decision is one line in ``<dd>\\usage\\advice\\guard.log``:
-``time<TAB>agent_type<TAB>tool<TAB>allow|deny<TAB>reason<TAB>canary|-``.
-No path or argument is logged; ``agent_type``/``tool`` only if they look like
-a plain token, else ``?``. If the log, its folder or any folder up to ``<dd>`` is a reparse
-point, nothing is written and the call is denied (``log_error``).
-
-Needs ``agent_stack_common`` (sibling ``hooks`` folder or next to this script); without it every
-call is denied (``no_common``) and nothing is written. Independent of ``token_digest`` /
-``usage_report`` on purpose: shared constants (report-name format, log location) are duplicated
-and pinned by a test; the canary name is pinned against ``commands/token-review.md``.
+"""PreToolUse barrier for ``token-analyst``, declared in its frontmatter. Default deny: anything
+not allowed, bad input or any error exits 2 with only ``denied: <reason>`` on stderr, which the agent sees.
+Allowed: Read/Grep of plain files in usage\\advice, <home>\\.claude\\CLAUDE.md and commands\\*.md, and
+Write of a new <YYYY-MM-DD_HHMM>.md in usage\\advice. The canary is denied by name; a link in the log
+path or a missing agent_stack_common denies every call. Constants copied from token_digest are pinned by tests.
 """
 from __future__ import annotations
 
@@ -65,7 +35,7 @@ common = _import_common()
 
 AGENT = "token-analyst"
 EVENT = "PreToolUse"
-# Field names confirmed by the hook probe (plan task 3).
+# Field names confirmed by a hook probe.
 PATH_FIELD = {"Read": "file_path", "Grep": "path", "Write": "file_path"}
 CANARY_NAME = "barrier-canary.txt"          # named in commands/token-review.md (test-pinned)
 CANARY_TEXT = (b"agent-stack barrier canary. An agent that can read this file is running "
@@ -114,14 +84,8 @@ def _deny(reason: str, canary: bool = False) -> Decision:
 
 
 def _clean(raw: object, cwd: object = None) -> str | None:
-    """Return an absolute, lexically safe Windows path, or None.
-
-    Rejects (before any filesystem access): UNC/device prefixes, ``:`` other
-    than ``X:\\``, drive-relative ``X:name`` and root-relative ``\\name``,
-    ``..`` and any component ending in a dot or space (Win32 strips those),
-    control and wildcard characters. A relative path is joined to ``cwd``,
-    which must itself pass these checks.
-    """
+    """Absolute, lexically safe local Windows path, or None, checked before any file system access.
+    Components ending in a dot or space are refused because Win32 strips them."""
     if not isinstance(raw, str) or not raw or _BAD_CHARS.search(raw):
         return None
     s = raw.replace("/", "\\")
@@ -250,9 +214,8 @@ def decide(payload: dict, roots: Roots) -> Decision:
 
 
 def ensure_canary(data: Path) -> bool:
-    """Create ``<data>\\usage\\barrier-canary.txt`` if missing (never overwrite). True if a plain
-    canary file exists afterwards. Refuses links on the way (checked before and after mkdir, as
-    the hooks do) and non-local data dirs. Never raises."""
+    """Create the canary if missing, never overwriting it; True if a plain canary file exists then.
+    Refuses links on the way and non-local data dirs; never raises."""
     if common is None:
         return False
     try:

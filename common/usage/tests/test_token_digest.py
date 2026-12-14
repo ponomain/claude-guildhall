@@ -109,7 +109,7 @@ class TestSkeleton(unittest.TestCase):
         s5 = td.skeleton("$t = @\"\n" + MARK + "\n\"@; git status", "powershell")
         self.assertEqual(s5, "git status")
 
-    def test_windows_quoted_program(self):          # review focus 1
+    def test_windows_quoted_program(self):
         s = td.skeleton('"C:\\Program Files\\Py\\python.exe" -I -m unittest discover -s tests -v',
                         "powershell")
         self.assertTrue(s.startswith("python -I -m unittest"), s)
@@ -166,8 +166,6 @@ class TestMask(unittest.TestCase):
         lab = "advice/2026-11-26_1530.md"
         self.assertIn(td.MASK, td.mask("Zz9" + lab, frozenset({lab})))
 
-
-# ---------------------------------------------------------------- task 5 helpers
 
 def local(y, m, d, hh=0, mm=0, ss=0):
     return datetime(y, m, d, hh, mm, ss).astimezone()
@@ -272,7 +270,7 @@ class TestPeriod(unittest.TestCase):
 
 
 class TestScan(Base):
-    def test_boundary_half_open(self):            # review focus 3
+    def test_boundary_half_open(self):
         write_jsonl(self.root / (SID + ".jsonl"), [
             asst("b0", iso(local(2026, 11, 19, 23, 59, 59))),
             asst("b1", iso(local(2026, 11, 20))),
@@ -342,7 +340,7 @@ class TestScan(Base):
         sel = td.select(td.load_sessions(self.root), td.resolve_last(self.root, b))
         self.assertEqual([c.mid for pp in sel.parts for c in pp.calls], ["x1"])
 
-    def test_odd_records_survive(self):          # review focus 2
+    def test_odd_records_survive(self):
         p = self.root / (SID + ".jsonl")
         write_jsonl(p, [
             asst("o1", "2026-11-20T10:00:00Z", tools=[
@@ -460,8 +458,6 @@ class TestFindings(Base):
                                   "top_results", "pytest_runs", "cache_rewrites", "compactions"})
 
 
-# ---------------------------------------------------------------- task 6
-
 WL_HEAD = ["# Work log", "", "| Дата | Проект | Задача | Исполнитель | Файлы | Итог |",
            "|---|---|---|---|---|---|"]
 
@@ -500,7 +496,7 @@ class TestWorklog(Base):
         self.assertEqual(len([r for r in many if r[1]]), 40)
         self.assertIn("dropped 10", many[-1][0])
 
-    def test_worklog_escaped_pipe(self):  # review focus 5
+    def test_worklog_escaped_pipe(self):
         rows = self.match([
             "Some text outside a table | with a pipe",
             "| not a date | P | t | local-ai-app-tech-lead | f | ok |",
@@ -775,7 +771,7 @@ class TestCli(CliBase):
     def test_constants(self):
         self.assertEqual(td.DIGEST_LIMIT, 30_720)
         self.assertEqual(td.default_out(), self.dd / "usage" / "advice")
-        # no canary of its own (task 5b): the real one is advice_guard's, in the parent of the
+        # no canary of its own: the real one is advice_guard's, in the parent of the
         # advice folder, where /token-review looks for it
         self.assertFalse(hasattr(td, "CANARY"))
         import advice_guard as ag
@@ -783,7 +779,7 @@ class TestCli(CliBase):
         self.assertEqual(ag.advice_dir(roots), td.default_out())
         self.assertEqual(ag.canary_path(roots), td.default_out().parent / "barrier-canary.txt")
 
-    def test_error_log_failure_has_no_traceback(self):  # security gate (task 8)
+    def test_error_log_failure_has_no_traceback(self):
         self.recent_session()
         with mock.patch.object(td, "render", side_effect=RuntimeError(MARK)), \
                 mock.patch.object(td, "log_error", side_effect=OSError(MARK)):
@@ -792,8 +788,6 @@ class TestCli(CliBase):
         self.assertEqual(out.strip(), "Error: internal")
         self.assertNotIn(MARK, out + err)
 
-
-# ---------------------------------------------------------------- security gate (task 8)
 
 def _vocabulary() -> set:
     v = {td.P_PATH, td.P_ARG, td.P_STR, td.P_VAL, td.P_OPT, td.P_MOD, td.P_CODE,
@@ -881,8 +875,6 @@ class TestMaskAudit(unittest.TestCase):
         secret = "JBSWY3DP" * 3
         self.assertNotIn(secret, td.mask("| 2026-11-26 | X | задача " + secret + " | agent | f | ok |"))
 
-
-# ---------------------------------------------------------------- first real run fixes
 
 def _secrets() -> list:
     """Fake secrets built by concatenation (no real token shapes in the source)."""
@@ -1313,8 +1305,6 @@ class TestNewSectionsKept(CliBase):
         self.assertIn("| **All** | 25 | 25 |", txt)
 
 
-# ---------------------------------------------------------------- all projects, exclude list (task 4a)
-
 CLIENT = "ZEBRACLIENT"  # stands for a client/NDA name: must never reach the digest when excluded
 SID3 = "33333333-2222-3333-4444-555555555555"
 CSID = "77777777-2222-3333-4444-555555555555"  # the client project's session
@@ -1519,8 +1509,8 @@ class TestAllProjects(CliBase):
         for bad in ("C:\\work\\demo", "/home/someone/x", PROJ, "AppData"):  # pattern self-check
             self.assertTrue(pat.search(bad), bad)
 
-    # Task P4-6f: subagent folders, excluded/home file labels and masking in the digest; the
-    # digest output gets the reparse-point check of the other outputs.
+    # Subagent folders, excluded/home file labels and masking in the digest; the digest output
+    # gets the reparse-point check of the other outputs.
 
     def reads_session(self, *paths, cwd=CWD):
         t = datetime.now(timezone.utc) - timedelta(hours=1)

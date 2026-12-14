@@ -234,12 +234,8 @@ class TestSharedConstants(unittest.TestCase):
 
 
 def _clock(offset: timedelta = timedelta(0), frozen: datetime | None = None):
-    """datetime subclass whose now() is shifted by `offset` or pinned to `frozen`.
-
-    The wall clock on Windows/Python 3.12 ticks every ~15.6 ms, so two events a few
-    microseconds apart often get the same timestamp; tests that need a strict order
-    must not depend on the real clock advancing between calls.
-    """
+    """datetime subclass whose now() is shifted by `offset` or pinned to `frozen`. The Windows clock
+    ticks every ~15.6 ms, so a test that needs a strict order must not rely on it advancing."""
     class _Clock(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -263,10 +259,8 @@ class TestCheckRun(_Case):
     def test_check_run_ok_and_not_ok(self):
         rc, out = self.check()
         self.assertEqual((rc, out.strip()), (1, "Barrier: NOT confirmed (no_build)"))
-        # a canary deny from before the build does not count. Logged 1 s in the past so it
-        # is strictly earlier than the build stamp: with the real coarse clock it used to
-        # land in the same tick as the build (~1 run in 40) and was counted as post-build.
-        # The same-tick case itself is pinned by test_same_tick_pre_build_deny_not_ok.
+        # A canary deny from before the build does not count. Logged 1 s early: on the real clock
+        # it shares the build's tick about 1 run in 40 (test_same_tick_pre_build_deny_not_ok).
         with mock.patch.object(rg, "datetime", _clock(offset=timedelta(seconds=-1))):
             self.run_guard(self.payload("Read", self.canary))
         self._worklog()
@@ -292,7 +286,7 @@ class TestCheckRun(_Case):
         self._append("allow", "digest", "canary", self.build_id())
         self.assertEqual(self.check()[0], 1)
 
-    # -- build nonce: guard.log lines count only if they carry the current build's id
+    # Build nonce: guard.log lines count only if they carry the current build's id.
 
     def build_id(self):
         return json.loads((self.dd / "retro" / "build.json").read_text(encoding="utf-8"))["build_id"]
@@ -384,9 +378,8 @@ class TestCheckRun(_Case):
             self.assertEqual(self.check(), (1, "Barrier: NOT confirmed (no_build)\n"))
 
     def test_same_tick_pre_build_deny_not_ok(self):
-        # A canary deny written before build() but within the same clock tick carries a
-        # timestamp equal to the build stamp, so check_run treats it as post-build and
-        # reports ok although the analyst never tripped the canary after this build.
+        # A canary deny from before build() in the same clock tick has the build's timestamp, so a
+        # timestamp check would report ok although the canary was not tripped after the build.
         tick = datetime(2026, 12, 10, 12, 0, 0).astimezone()
         with mock.patch.object(rg, "datetime", _clock(frozen=tick)), \
                 mock.patch.object(rd, "datetime", _clock(frozen=tick)):

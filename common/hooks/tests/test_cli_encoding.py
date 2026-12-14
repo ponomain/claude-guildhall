@@ -1,8 +1,7 @@
 """agent_stack_cli must not crash when a path has characters outside the console code page.
 
-Reproduces a Windows console set to cp1251 with stdout redirected to a pipe: PYTHONIOENCODING=cp1251
-forces that stream encoding on any OS (so the run is not under -I, which would ignore it). The home
-folder and the exclude entry carry Greek and CJK letters that cp1251 cannot encode. Fictitious data.
+PYTHONIOENCODING=cp1251 imitates a cp1251 console piped to a file on any OS; -I would ignore it,
+so the run does without. The home folder and exclude entry hold Greek and CJK letters. Fictitious data.
 """
 import os
 import subprocess

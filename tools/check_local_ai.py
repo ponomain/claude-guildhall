@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Checker for the generic local-AI agent set under <root>/local-ai (rules R25-R32).
 
-Stdlib only; no network, no file writes. Called from check_agents.main when
-<root>/local-ai/agents exists; check_agents is imported here, never the reverse
-at module level. Standalone: check_local_ai.py <repo_root> [--private DIR]
-(same private-folder rules as check_agents.py: R32 baseline and the private R28
-patterns run only with it).
+Stdlib only; no network, no file writes. Called from check_agents.main; it imports check_agents,
+never the reverse at module level. Standalone: check_local_ai.py <repo_root> [--private DIR];
+the R32 baseline and the private R28 patterns run only with the private folder.
 """
 
 from __future__ import annotations

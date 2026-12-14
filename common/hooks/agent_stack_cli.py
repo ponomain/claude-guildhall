@@ -1,37 +1,9 @@
-"""User-run maintenance CLI for the agent-stack data dir (NOT a hook: printing to stdout is fine).
+"""User-run maintenance CLI for the agent-stack data dir (not a hook, so it may print).
 
-Subcommands: status | purge --older-than-days N [--dry-run] | exclude add|list|remove [<root>] |
-forget [<path>] [--delete --expect-slug <slug>] | off | on | setup status|done|reset.
-Exit codes: 0 ok, 2 refused / usage error.
-
-Decisions:
-- status never reads file contents: only names/sizes/counts (and the exclude list is only counted).
-- purge touches only regular files under <data>/ai-log, worklog, reports (never state/, OFF, the
-  exclude list, errors.log). It validates every target BEFORE deleting anything and refuses the whole
-  run if any directory or file resolves (symlink / junction / ..) outside the data dir, if N < 1, or
-  if the default data dir is not under the user's ~/.claude (an AGENT_STACK_DATA override that is
-  honoured, i.e. listed in data-dir.txt, lifts that last check). status adds a `note:` line when
-  AGENT_STACK_DATA is set but ignored (reason only; the ignored value is not printed). Links that stay inside the data dir are skipped, not followed.
-- Nothing is ever deleted automatically; retention (e.g. 90 days) is applied only by running purge.
-- setup: first-run flag = presence of <data>/setup-done (content: ISO UTC timestamp of the first
-  `setup done`). Prints exactly `pending` or `done`. A flag that is a link counts as pending; done/reset
-  refuse (exit 2) when the flag or the data dir is a symlink/junction, so nothing is written through one.
-- exclude add/remove without <root>, and forget without <path>: the current project root = nearest
-  ancestor of os.getcwd() holding `.git` (file or dir), else the cwd (the hooks' own walk).
-  An explicit <root>/<path> must be absolute with a drive letter (`D:/work/client-a`); empty, relative,
-  drive-only, CR/LF/NUL, device (//?/, //./), UNC and 8.3 short forms are refused (exit 2). The exclude
-  list is written via a temp file + os.replace and never through a symlink/junction.
-- forget: project = slug_for_root(root) (the hooks' project_slug: folder name + sha1[:6] of the lowercased,
-  slash-normalized path, so case/slash variants match). A <path> that no longer exists is its own root.
-  ai-log rows live in ai-log/<slug>/*.jsonl; worklog rows carry it as the JSON field "project".
-  Dry run (default) prints `project: <slug>` (never the path) then counts. --delete requires
-  --expect-slug <slug> equal to the slug just resolved (else exit 2, nothing deleted), so a stale cwd
-  cannot erase another project; its summary also starts with `project: <slug>`. --delete removes
-  ai-log/<slug>/ and only matching worklog/<YYYY-MM>.jsonl rows (temp file + os.replace keeping the
-  file's mtime; other and unparseable lines kept byte-for-byte; a file left empty is deleted; a file
-  seen growing is left untouched and counted as failed, best effort only, see _rewrite). Never
-  touches state/, reports/, retro/, reviewed.json, errors.log, OFF, the exclude list or setup-done.
-  Refuses (exit 2) on a slug outside the hooks' charset or any symlink/junction on the way.
+Subcommands: status, purge, exclude, forget, off, on, setup. Exit codes: 0 ok, 2 refused or usage
+error. Nothing is written or deleted through a link or junction; each subcommand checks every
+target before it deletes anything. What each one deletes and refuses: docs/privacy.md and
+docs/install-common.md, section 11.
 """
 from __future__ import annotations
 
@@ -79,11 +51,8 @@ def _is_link(entry: os.DirEntry) -> bool:
 
 
 def _walk_files(folder: Path, root: Path):
-    """Yield (path, stat) of regular files under `folder`; raise Refused on anything escaping `root`.
-
-    `root` is the resolved data dir. Directory links are never followed: one resolving outside
-    `root` is a refusal, one staying inside is skipped.
-    """
+    """Yield (path, stat) of regular files under `folder`. A directory link out of `root` (the
+    resolved data dir) raises Refused; one staying inside is skipped, never followed."""
     stack = [folder]
     while stack:
         current = stack.pop()
@@ -286,11 +255,8 @@ _DRIVE_HINT = "use the drive-letter form, e.g. D:/work/client-a"
 
 
 def _checked_path(raw: str) -> str:
-    """Validate a user-given project path (exclude add|remove, forget); Refused if unusable.
-
-    Never echoes the path. Windows: only `X:\\folder...` / `X:/folder...`; device (\\\\?\\, \\\\.\\),
-    UNC and 8.3 short forms are refused because they would give a different slug for the same folder.
-    """
+    """Validate a user-given project path and never echo it. Device, UNC and 8.3 forms are refused
+    because they would give the same folder a different slug."""
     if not raw or any(ch in raw for ch in "\r\n\x00"):
         raise Refused("the path is empty or contains a line break or NUL; nothing was changed")
     if os.name == "nt":
@@ -443,14 +409,8 @@ def _scan_worklog(folder: Path, dd: Path, slug: str) -> list[tuple[Path, bytes, 
 
 
 def _rewrite(path: Path, kept: bytes, size: int) -> bool:
-    """Replace `path` by `kept` via a temp file in the same folder; delete it if nothing is left.
-
-    The rewritten file keeps the original atime/mtime, so `purge --older-than-days` ages stay right.
-    Best-effort race detection only: False (file untouched) if its size changed since it was read,
-    i.e. a hook appended meanwhile. A hook append landing between that size check and os.replace
-    is still lost (one worklog row), and the summary does not report it; nothing guarantees
-    `0 failed` means no concurrent row was dropped. Run forget when no agent is running.
-    """
+    """Replace `path` by `kept`, keeping its times for purge, or delete it if nothing is left. False
+    if it grew since it was read; an append after that check is lost (known limit, install-common.md 11)."""
     if not kept.strip():
         if path.stat().st_size != size:
             return False

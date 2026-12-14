@@ -1,10 +1,7 @@
 """Tests for agent_log.py `subagent-stop` / `stop` (worklog). Fictitious data only.
 
-Fixtures (tests\\fixtures): a main transcript `<session>.jsonl` and its subagent transcript
-`<session>\\subagents\\agent-<id>.jsonl` + `.meta.json`, laid out as in docs\\hook-schema.md.
-Each test copies them into a temp dir, so the repo copy is never written.
-
-Run: <PY> -I -m unittest discover -s <REPO>\\common\\hooks\\tests -t <REPO>\\common\\hooks\\tests
+Each test copies the fixture transcripts (tests\\fixtures, laid out as in docs\\hook-schema.md)
+into a temp dir, so the repo copy is never written.
 """
 import json
 import os

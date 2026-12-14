@@ -1,13 +1,9 @@
 """Token substitution and part blocks for installed text files.
 
-- Only `<PY>`, `<HOOKS_DIR>` and `<DELEGATION>` are replaced. Other placeholders such as `<DATA_DIR>`
-  are runtime words in the agent texts and stay as they are.
-- A block `<!-- part:X -->` ... `<!-- /part -->` (each marker on its own line) is kept, without its
-  marker lines, when part X is selected, and removed whole otherwise. Nesting, unknown part names and
-  unbalanced markers raise RenderError, so a broken template never installs half-rendered.
-- Token values end up inside single-quoted shell words of the commands and the agents' YAML, so a
-  value with a quote, backtick, `$`, `%`, or a control character is refused (UnsafePathError).
-  settings.json hooks do not go through here: they are exec form (settings.hooks_from_example).
+Only `<PY>`, `<HOOKS_DIR>` and `<DELEGATION>` are replaced; `<DATA_DIR>` stays a runtime word. A
+`<!-- part:X -->` ... `<!-- /part -->` block is kept without its markers when X is selected; bad
+markers raise RenderError. A value with a quote, backtick, `$`, `%` or control character raises
+UnsafePathError, because values land in single-quoted shell words and YAML.
 """
 from __future__ import annotations
 

@@ -1,9 +1,7 @@
 """Test helper: a fake home whose data-dir.txt allows a temp AGENT_STACK_DATA.
 
-The hooks honour AGENT_STACK_DATA only when `<home>/.claude/agent-stack/data-dir.txt` lists it, so
-a test that only set the variable would fall back to the real `~/.claude/agent-stack`. Every test
-that points the hooks at a temp data dir gets its environment from `isolated_env`, which also moves
-USERPROFILE and HOME into the temp folder.
+The hooks honour the variable only when data-dir.txt lists it, so a test that only set it would
+fall back to the real ~/.claude/agent-stack. `isolated_env` also moves USERPROFILE and HOME there.
 """
 from __future__ import annotations
 

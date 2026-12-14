@@ -1,28 +1,9 @@
 """PermissionRequest hook: a subagent must explain a command before its permission prompt is shown.
 
-Registered for the `PermissionRequest` event with matcher `Bash|PowerShell|Monitor`, so it runs
-only when a permission prompt is about to be shown to the user.
-
-Decisions:
-- Main session (no `agent_id` in the input): no output, the prompt is shown as usual.
-- Subagent whose `tool_input.description` has a `|` with at least 10 non-blank characters on both
-  sides of it: no output.
-- Otherwise: `decision.behavior = "deny"` with a message that asks for the `what it does | why the
-  task needs it` format, so the agent retries with an explanation.
-- After 2 denials for the same agent: no decision, only a `systemMessage` that the agent did not
-  explain the command; the prompt reaches the user as usual (no retry loop).
-- It never answers `allow`: it cannot widen permissions. Any error (bad input, unreadable or
-  unwritable state, a link in the state path) ends with exit code 0 and no output, so the prompt
-  is shown as before. The denial counter is written before a deny is printed; if it cannot be
-  written, nothing is denied.
-- Stored data: one small file per agent under `<data dir>/state/explain/`, named by a hash of the
-  validated `agent_id` and holding only the denial count. No command, description or agent type is
-  stored. Counter files older than 7 days are pruned.
-- Data dir: same rule as agent_stack_common.data_dir (AGENT_STACK_DATA if absolute, outside the cwd
-  and listed in `~/.claude/agent-stack/data-dir.txt`, else `~/.claude/agent-stack`). Copied, not
-  imported, so the `guard` part installs one file.
-- Off switch: environment variable AGENT_STACK_EXPLAIN=off.
-- Only checks that an explanation is present, not that it is true. Python 3.12, standard library.
+Denies an unexplained subagent call up to 2 times per agent, then lets the prompt through with a
+notice; it never answers `allow`, and any error means no output. Behaviour and stored data:
+docs/hook-schema.md, section 5. The data-dir rule is copied from agent_stack_common, not imported,
+so the `guard` part installs one file.
 """
 from __future__ import annotations
 
@@ -105,10 +86,7 @@ def data_dir() -> Path:
 
 def explained(description) -> bool:
     """True if some `|` has at least MIN_SIDE characters on each side, ignoring outer whitespace.
-
-    Linear time: the left side only grows and the right side only shrinks as the split moves right,
-    so only the first `|` whose left side is long enough needs checking (a description with many
-    `|` must not run into the hook timeout)."""
+    Only the first `|` with a long enough left side needs checking, which keeps this linear."""
     if not isinstance(description, str):
         return False
     start = len(description) - len(description.lstrip())

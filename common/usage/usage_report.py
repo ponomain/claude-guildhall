@@ -1,35 +1,8 @@
 """Per-session token usage report for Claude Code sessions of every project.
 
-Python 3.12, standard library only, no network.
-
-Usage:
-    usage_report.py <session-id>      report for one session (searched in every project folder)
-    usage_report.py --all             recompute every session of every project folder
-    usage_report.py --summary         summary over index.csv, grouped by project
-    usage_report.py --hook            hook mode: JSON on stdin, prints nothing, exit 0
-Options (not honoured in --hook mode): --root DIR (one project's transcript folder instead of
-all of them; with --summary: only that folder's project), --out DIR (output).
-
-Transcripts: <home>/.claude/projects/<project-folder>/<session>.jsonl. In hook mode the project
-folder is taken from `transcript_path` and must be a direct child of that projects folder.
-Output: <DATA_DIR>/usage/, where DATA_DIR is the folder the agent-stack hooks use
-(agent_stack_common.data_dir(), default <home>/.claude/agent-stack).
-
-Privacy switches (shared with the agent-stack hooks via agent_stack_common):
-- a session where any participant (main or subagent) has a working folder on the exclude list
-  gets no index row and no report; if the list cannot be read, or no working folder is known
-  for a session, nothing is written; a file label under an excluded root reads [excluded];
-- hook mode writes nothing at all while logging is off (OFF file or AGENT_STACK_LOG=off);
-- if agent_stack_common cannot be imported, the hook writes nothing and the CLI refuses.
-
-Privacy: reads only usage numbers, model names, timestamps, tool names, result
-sizes, the Read tool's file name (parent folder + base name, a user-profile folder name
-replaced by [user]), subagent meta (type, description, model; reports are passed through
-mask()) and every participant's working folder (only to check the
-exclude list; never stored as a path). The index stores the project folder name, never a
-path. The per-session state file keeps salted SHA-256 hashes of the working folders and
-their parents, so --summary can re-check the exclude list after the transcript is deleted.
-Message text, commands and tool results are never written anywhere.
+Modes: <session-id>, --all, --summary, and --hook (JSON on stdin, prints nothing, exits 0).
+Reads <home>/.claude/projects/<project-folder>/<session>.jsonl and writes to <DATA_DIR>/usage/.
+What it reads and stores, and how the exclude list and OFF switch apply: docs/install-common.md 14.8.
 """
 from __future__ import annotations
 
@@ -77,8 +50,7 @@ def projects_dir() -> Path:
     return Path.home() / ".claude" / "projects"
 
 
-# Legacy name for the folder of ALL projects (evaluated once, at import). Nothing in this
-# package uses it any more: token_digest calls projects_dir() at call time. Prefer projects_dir().
+# Old name for the folder of all projects, fixed at import time. Unused here: prefer projects_dir().
 DEFAULT_ROOT = projects_dir()
 HOOK_DEADLINE_S = 30
 MAX_STDIN = 1_000_000
@@ -90,8 +62,8 @@ MAIN_SHARE_LIMIT = 0.30
 AVG_CTX_LIMIT = 100_000
 OPUS_FEW_TOOLS = 5
 NO_META = "no .meta.json"
-# Labels that older versions wrote into index.csv (by_agent_type) in Russian; read as their
-# current English value so old rows still group with new ones. Never written any more.
+# Russian labels that older versions wrote into index.csv (by_agent_type), read as the English
+# ones so old rows group with new ones.
 LEGACY_LABELS = {"нет .meta.json": NO_META}
 
 CSV_FIELDS = ["session_id", "start", "end", "duration_min", "main_model", "agents", "calls",
@@ -102,9 +74,8 @@ CSV_FIELDS = ["session_id", "start", "end", "duration_min", "main_model", "agent
 NO_PROJECT = "(not recorded)"  # summary label for index rows written before the project column
 MAX_CWDS = 64  # distinct working folders collected per transcript for the exclude check
 
-# Cross-process lock around every write to the output folder (index, reports, state).
-# TIMEOUT < HOOK_DEADLINE_S so a busy lock never runs the hook into its hard exit;
-# STALE > HOOK_DEADLINE_S so a lock held by a live hook never looks abandoned.
+# Lock around every write to the output folder. TIMEOUT < HOOK_DEADLINE_S keeps the hook clear of
+# its hard exit; STALE > HOOK_DEADLINE_S so a live hook's lock never looks abandoned.
 LOCK_NAME = "index.lock"
 LOCK_TIMEOUT_S = 10
 LOCK_STALE_S = 60
@@ -120,10 +91,8 @@ class Rejected(Exception):
         self.code = code
 
 
-# ---------------------------------------------------------------- pricing (shared with token_digest)
-# Effective token = list-price cost of a call expressed in Sonnet 5.5 input tokens
-# (USD / $2 per million). Bump FORMULA_VERSION whenever the formula or prices change:
-# numbers of different versions must never be compared.
+# Effective token (shared with token_digest): a call's list price in Sonnet 5.5 input tokens.
+# Bump FORMULA_VERSION when the formula or prices change: versions must never be compared.
 FORMULA_VERSION = 2
 UNIT_MODEL = "claude-sonnet-5-5"
 UNIT_USD_PER_M = 2.0
@@ -186,7 +155,6 @@ def eff(t, model: str = UNIT_MODEL, main: bool = False, split=None, prompt=None)
     return (t[0] * p[0] + t[1] * p[1] + w5 * p[2] + w1 * p[3] + t[3] * p[4]) / UNIT_USD_PER_M
 
 
-# ---------------------------------------------------------------- cost-state cross-check
 # The main transcript carries `cost-state` records: the app's own cumulative per-model usage
 # (undocumented format). Only numbers and model ids are read from them, never anything else.
 COST_DIFF_LIMIT_PCT = 2.0
@@ -306,8 +274,7 @@ _DEVICE_RE = re.compile(r"^[\\/]{2}[?.][\\/](?:(UNC)[\\/])?", re.I)
 
 
 def label_roots() -> list | None:
-    """Exclude-list roots for file labels (common.excluded_roots); None when they cannot be
-    known (module missing, unreadable list): every label is then hidden (fail closed)."""
+    """Exclude-list roots for file labels; None when they cannot be known, which hides every label."""
     if common is None:
         return None
     try:
@@ -326,8 +293,7 @@ def _plain_path(p: str) -> str:
 
 
 def _path_excluded(full: str, roots) -> bool:
-    """True when the absolute path `full` lies under an exclude-list root. Lexical only (no
-    file system access). Fails closed (True) when the roots or the helper are unavailable."""
+    """True when `full` lies under an exclude-list root, compared as text. Fails closed (True)."""
     if roots is None:
         return True
     if not roots:
@@ -339,9 +305,8 @@ def _path_excluded(full: str, roots) -> bool:
 
 
 def _profile_names(full: str | None) -> set | None:
-    """Lower-cased folder names that must never appear in a label: the home folder's name and,
-    for a path under the home folder's parent (e.g. the Users folder), the profile folder it
-    goes through. None when the home folder cannot be determined."""
+    """Lower-cased folder names a label must hide: the home folder's name and the profile folder
+    that `full` goes through. None when the home folder is unknown."""
     try:
         home = os.path.abspath(Path.home()).replace("\\", "/").rstrip("/")
     except Exception:  # noqa: BLE001
@@ -368,10 +333,8 @@ def _profile_names(full: str | None) -> set | None:
 
 
 def _file_label(p, roots=_LOAD, base=None) -> str | None:
-    """Parent folder + base name of a path, nothing else. EXCLUDED_LABEL for a path under an
-    exclude-list root (a relative path is joined to `base`, the record's working folder; without
-    an absolute one it is hidden whenever the list is not empty). A user-profile folder name is
-    replaced by PROFILE_LABEL; never touches the file system."""
+    """Parent folder + base name of `p`, or EXCLUDED_LABEL under an excluded root. A relative path
+    is joined to `base`; without an absolute `base` it is hidden unless the list is empty."""
     if not isinstance(p, str) or not p:
         return None
     if roots is _LOAD:
@@ -400,8 +363,6 @@ def _file_label(p, roots=_LOAD, base=None) -> str | None:
     name = re.sub(r"[\x00-\x1f|`]", "_", name)
     return name[:120]
 
-
-# ---------------------------------------------------------------- masking (reports and digest)
 
 MASK = "<hidden>"
 _PREFIX_RE = re.compile(
@@ -442,12 +403,8 @@ def _is_mixed(p: str) -> bool:
 
 
 def _grouped_key(pieces: list) -> bool:
-    """Equal-length groups holding a letters+digits group: license/recovery-key shape.
-
-    Consecutive equal-length groups count from 6 of length >= 2, 4 of >= 3, 3 of >= 6 or
-    2 of >= 8; random groups of word-like shape (ANPZ-XTBH-DF64-...) would otherwise
-    pass the piece test. Three short tags (py312-cu128-notes) stay visible.
-    """
+    """True for a license-key shape such as ANPZ-XTBH-DF64-..., whose word-like groups would pass
+    the piece test. Short tags such as py312-cu128-notes stay visible."""
     i = 0
     while i < len(pieces):
         j = i
@@ -857,24 +814,14 @@ def _sum_upto(by: dict, k: str, key) -> tuple:
 
 
 def cost_state_shortfall(s: Session) -> str | None:
-    """Reason text when some cost-state record of the main transcript holds LESS than this
-    session's own calls up to that record, for some model and token field; else None.
-
-    cost-state is the app's counter of transcript calls plus hidden calls, so a valid record
-    is >= the transcripts in every field; a smaller one means a run's usage was lost (e.g. a
-    process that never wrote a record), and the last record would understate the session.
-    Calls counted for a record (cumulative, from its startTime - COST_WINDOW_SLACK_S on):
-    - main transcript: usage rows written BEFORE the record line (file position), so a row
-      appended after the record and a message whose final streamed row comes after it are
-      never required (each message id counts once, at its final row);
-    - subagents: rows timestamped at or before the record's snapshot time (`at`, the latest
-      main-transcript timestamp before the record); later ones are not required.
-    Calls with no timestamp or an unknown model are not placed. Bisect over prefix sums keeps
-    this O((calls + records x models) log calls)."""
+    """Reason text when a cost-state record holds less than this session's own calls up to it, else
+    None. A valid record also counts hidden calls, so a smaller one means some usage was lost."""
     recs = [r for r in s.main.cost_states if r.own and r.start and r.at and not r.error]
     for start in {r.start for r in recs}:
         lo = start.timestamp() - COST_WINDOW_SLACK_S
         main_items, agent_items = [], []
+        # Main rows count by file position before the record, agent rows by timestamp up to its
+        # snapshot `at`; each message id counts once, at its final streamed row.
         for p in s.participants:
             is_main = p is s.main
             for mid, (vals, model, ts, _) in p.raw_calls.items():
@@ -903,18 +850,8 @@ def cost_state_shortfall(s: Session) -> str | None:
 
 
 def cost_state_check(s: Session) -> tuple[float | None, float | None, str]:
-    """(cost-state eff, diff_pct, note) from the LAST cost-state record of the main transcript.
-
-    cost-state covers main dialog + subagents from its startTime on (it restarts with the app)
-    up to the moment the record was written (a live session runs past its last record), so it
-    is compared with this session's own calls (main + agents) whose timestamp is inside that
-    window. Priced with the same per-model weights as `eff`; the 5m/1h split comes from
-    the record. Both figures are None whenever the comparison could mislead: no record, a
-    record of another session, a session holding a parent's copied history (fork/resume:
-    the record cannot be split into own and parent use), a window that began before this
-    transcript (e.g. kept over /clear), an unknown model or shape (in any record), a tiered
-    model whose own calls crossed the tier (a sum cannot be priced per call), or ANY record
-    of the session holding less than the transcripts up to it (`cost_state_shortfall`)."""
+    """(cost-state eff, diff_pct, note) from the last cost-state record, compared with own calls in
+    its time window. Both figures are None whenever the comparison could mislead; the note says why."""
     cs = s.main.cost_state
     if cs is None:
         return None, None, CS_NONE
@@ -992,8 +929,6 @@ def repeated_reads(s: Session) -> list:
     return sorted([(k, n) for k, n in c.items() if n > 1], key=lambda x: (-x[1], x[0]))
 
 
-# ---------------------------------------------------------------- output
-
 def _md(s) -> str:
     return str(s).replace("\r", " ").replace("\n", " ").replace("|", "\\|")
 
@@ -1022,9 +957,8 @@ def _replace(src: Path, dst: Path):
 
 
 def _atomic_write(path: Path, text: str, encoding="utf-8"):
-    """Write a uniquely named temp file next to `path` (created exclusively: an existing file or
-    link with that name is never followed), then os.replace it over `path`. Readers see the old
-    or the new file, never a half-written one; the temp file is removed on failure."""
+    """Replace `path` through a temp file created with O_EXCL, so an existing name is never followed.
+    Readers see the old or the new file, never a half-written one."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.tmp{os.getpid()}.{secrets.token_hex(4)}")
     fd = os.open(tmp, _O_FLAGS, 0o600)
@@ -1039,8 +973,6 @@ def _atomic_write(path: Path, text: str, encoding="utf-8"):
             pass
         raise
 
-
-# ---------------------------------------------------------------- output lock
 
 _tls = threading.local()  # lock files this thread already holds -> depth (re-entrant)
 
@@ -1057,11 +989,8 @@ def _lock_token(lock: Path) -> bytes | None:
 
 
 def _take_stale(lock: Path) -> bool:
-    """Remove a lock older than LOCK_STALE_S (its owner was killed). True if removed.
-
-    The lock is first renamed to a unique name, so of several waiters only one moves it; if
-    the moved file turns out to be fresh (another waiter replaced the stale lock in between),
-    it is put back."""
+    """Remove a lock older than LOCK_STALE_S; True if removed. Renaming it first lets only one
+    waiter take it; a lock that turns out fresh after the rename is put back."""
     try:
         if time.time() - os.lstat(lock).st_mtime < LOCK_STALE_S:
             return False
@@ -1090,13 +1019,8 @@ def _take_stale(lock: Path) -> bool:
 
 @contextmanager
 def out_lock(out: Path):
-    """Exclusive cross-process lock on the output folder (file `index.lock`, created with
-    O_EXCL; stdlib only, same on Windows and POSIX). Re-entrant within one thread.
-
-    Waits up to LOCK_TIMEOUT_S, then raises Rejected("index_locked") and nothing is written
-    (the hook logs it to errors.log; the next run for the session restores the row). A lock
-    older than LOCK_STALE_S is taken over. Only called after the privacy checks, so an
-    excluded project or logging off never creates it."""
+    """Cross-process lock on the output folder, re-entrant within a thread. Raises
+    Rejected("index_locked") after LOCK_TIMEOUT_S; call only after the privacy checks."""
     out = Path(out)
     lock = out / LOCK_NAME
     key = os.path.normcase(os.path.abspath(lock))
@@ -1153,10 +1077,8 @@ def load_state(out: Path, sid: str) -> dict:
     return {"compactions": []}
 
 
-# Working-folder hashes in the state file ("folders": {"salt", "hashes"}): every working folder
-# of the session and all its parents, normalized as the exclude list is (common.folder_keys),
-# each hashed with a per-session random salt. Never a plain path. State files written before
-# this key existed load unchanged; their rows just have no hashes.
+# State-file record {"salt", "hashes"}: each working folder and its parents, normalized as the
+# exclude list is and hashed with a per-session salt. Older state files simply lack it.
 FOLDERS_KEY = "folders"
 _SALT_RE = re.compile(r"[0-9a-f]{32}")
 _HASH_RE = re.compile(r"[0-9a-f]{64}")
@@ -1179,8 +1101,7 @@ def _stored_folders(st: dict) -> dict | None:
 
 
 def _folder_record(keys: set | None, old: dict | None) -> dict | None:
-    """Folder record for `keys` (common.folder_keys of every working folder); keeps the old salt
-    so an unchanged session does not rewrite its state file."""
+    """Folder record for `keys`; keeps the old salt so an unchanged session keeps its state file."""
     if not keys:
         return None
     salt = old["salt"] if old is not None else secrets.token_hex(16)
@@ -1188,8 +1109,7 @@ def _folder_record(keys: set | None, old: dict | None) -> dict | None:
 
 
 def _hashes_excluded(rec: dict) -> bool:
-    """True when a stored folder record matches an exclude-list entry now. Fails closed (True)
-    when the list cannot be read or the common module lacks the helper."""
+    """True when a stored folder record matches an exclude-list entry now. Fails closed (True)."""
     try:
         roots = common.excluded_roots(common.data_dir())
     except Exception:  # noqa: BLE001
@@ -1213,9 +1133,8 @@ def _marks(hook_marks) -> list:
 
 
 def compaction_count(s: Session, hook_marks) -> int:
-    """Compactions of a session. One compaction leaves both a transcript compact_boundary
-    record and (if the hook ran) a PreCompact mark, so they are never added: the transcript
-    is the source; hook marks count only when the transcript has no boundary at all."""
+    """Compactions of a session. One compaction leaves both a transcript record and a hook mark,
+    so marks count only when the transcript has none."""
     return len(s.compactions) or len(_marks(hook_marks))
 
 
@@ -1482,11 +1401,8 @@ def _parse_map(s: str) -> dict:
 
 
 def _row_lookup(r) -> tuple[Path | None, bool]:
-    """(transcript, gone) for an index row. The transcript is found and resolved with the hook's
-    checks (a direct child of projects_dir()); None when it cannot be used: bad session id, a
-    project value that is not a plain folder name, the file missing, or a link out of the
-    projects folder. `gone` is True only for a valid row whose transcript no longer exists.
-    Rows written before the project column are looked up in every project folder."""
+    """(transcript, gone) for an index row, resolved with the hook's checks; None when unusable.
+    `gone` is True only for a valid row whose transcript no longer exists."""
     sid, proj = r.get("session_id") or "", r.get("project") or ""
     if not SID_RE.match(sid):
         return None, False
@@ -1510,13 +1426,8 @@ ROW_SHOW, ROW_HIDE, ROW_UNVERIFIED = "show", "hide", "unverified"
 
 
 def _row_check(r, out: Path) -> str:
-    """ROW_SHOW unless the row must not be shown or counted: its project is on the exclude list
-    NOW (also if it was added after the row was recorded). With the transcript present its
-    working folders are re-read; once Claude Code has deleted it, the folder hashes stored in the
-    session's state file are matched against the list instead. Fails closed (ROW_HIDE) like the
-    hook and the digest: the common module missing, an unreadable list, an invalid row, or a
-    session with no known working folder. A deleted transcript without stored hashes gives
-    ROW_UNVERIFIED (hidden too, but counted in the summary)."""
+    """ROW_SHOW unless the row's project is on the exclude list now, checked by the transcript or,
+    once it is deleted, by the stored folder hashes. Fails closed; no hashes gives ROW_UNVERIFIED."""
     if common is None:
         return ROW_HIDE
     tp, gone = _row_lookup(r)
@@ -1701,8 +1612,6 @@ def run_all(root: Path | None, out: Path) -> int:
     return n
 
 
-# ---------------------------------------------------------------- hook
-
 def _now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
@@ -1797,8 +1706,6 @@ def validate_transcript(tp, root: Path) -> Path:
     return _check_name(rp)
 
 
-# ---------------------------------------------------------------- privacy switches
-
 def default_out() -> Path | None:
     """<DATA_DIR>/usage, DATA_DIR as the agent-stack hooks resolve it; None without the module."""
     return common.data_dir() / "usage" if common is not None else None
@@ -1825,10 +1732,8 @@ def _transcript_cwds(path: Path) -> tuple[set, bool]:
 
 
 def project_excluded(transcript: Path, extra_cwd=None) -> bool:
-    """True if the session must not be recorded: one of its working folders (from the transcript
-    and, in hook mode, the payload `cwd`) is on the agent-stack exclude list. Uses
-    agent_stack_common.is_excluded, so an unreadable list counts as excluded. Fails closed (True)
-    when the module is missing, no working folder is known, or anything goes wrong."""
+    """True if any working folder of the session, or the hook payload `cwd`, is excluded.
+    Fails closed (True) on any doubt."""
     if common is None:
         return True
     try:
@@ -1842,10 +1747,8 @@ def project_excluded(transcript: Path, extra_cwd=None) -> bool:
 
 
 def _session_cwds(transcript: Path, extra_cwd=None) -> set | None:
-    """Working folders of every participant of a session (the main transcript, each subagent
-    transcript in <sid>/subagents, and the hook payload `cwd`); None when they are not fully
-    known (over the cap, none, or a relative one): callers then fail closed. A subagent file that
-    cannot be read raises, which the callers also treat as excluded."""
+    """Working folders of the main transcript, its subagents and `extra_cwd`; None when not fully
+    known (over MAX_CWDS, none, or a relative one). An unreadable subagent file raises."""
     transcript = Path(transcript)
     cwds, overflow = _transcript_cwds(transcript)
     if overflow:
@@ -1865,9 +1768,8 @@ def _session_cwds(transcript: Path, extra_cwd=None) -> set | None:
 
 
 def session_folder_keys(transcript: Path, extra_cwd=None) -> set | None:
-    """common.folder_keys of every working folder of the session (each folder and its parents,
-    normalized as the exclude list is); None when the folders are not fully known, the common
-    module lacks the helper, or anything goes wrong. Only ever stored hashed."""
+    """common.folder_keys of every working folder of the session, or None on any doubt.
+    Store them only hashed."""
     try:
         cwds = _session_cwds(transcript, extra_cwd)
         if cwds is None:
@@ -1895,10 +1797,8 @@ def _hook_out(out_dir) -> Path | None:
 
 
 def hook_main(data: bytes, out_dir: Path | None = None) -> int:
-    """Hook entry. Never raises, never prints. Returns 0.
-
-    Writes nothing at all (not even hook-events.log/errors.log) when logging is off, the
-    common module is missing, or the session's project is excluded."""
+    """Hook entry: never raises or prints, returns 0. Writes nothing at all, not even a log line,
+    when logging is off, the common module is missing or the project is excluded."""
     try:
         out = _hook_out(out_dir)
     except BaseException:  # noqa: BLE001
@@ -1931,8 +1831,8 @@ def hook_main(data: bytes, out_dir: Path | None = None) -> int:
                 rejected = e
             if path is not None and project_excluded(path, payload.get("cwd")):
                 return 0  # excluded project: leave no trace, not even the event line
-        # only a validated transcript is ever touched: an unchecked path (e.g. a UNC one) would
-        # make even an existence check contact another machine
+        # Touch only a validated transcript: even an existence check on a UNC path contacts
+        # another machine.
         existed = "yes" if path is not None else "no"
         _append(out / "hook-events.log", f"{_now()}\t{event}\t{trig}\t{sid}\t{existed}")
         if parse_err is not None:

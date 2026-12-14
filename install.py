@@ -1,25 +1,8 @@
 """claude-guildhall installer (Windows, Python 3.12+, standard library only, no network).
 
-Usage:
-    py install.py                     ask which parts to install, show the plan, apply after "yes"
-    py install.py --dry-run           show the plan only; changes nothing
-    py install.py --uninstall         remove what the manifest lists (logs and reports are kept)
-    py install.py --yes --parts logging,guard --no-exclude
-                                      non-interactive; with `logging` one of --exclude PATH
-                                      (repeatable) or --no-exclude is required
-
-Order of an install: checks -> parts -> client/NDA folders -> plan -> "yes" -> files ->
-`agent_stack_cli.py exclude add` / `setup` -> github_guard self-check -> hooks in settings.json ->
-manifest -> `status`. Hooks are connected only after the exclusions are written and only if the
-installed github_guard, run exactly as settings.json will run it with a harmless PreToolUse input,
-exits 0 with no output. `onFailure: block` goes on the guard's Bash|PowerShell|Monitor and GitHub MCP
-entries (never on Edit|Write|NotebookEdit) only when Claude Code is 2.1.295 or newer; otherwise the
-guard is installed failing open, with a warning. A re-run adds the key to our connected entries and
-keeps (and reports) a different value the user set. If any step after the first file write
-fails (or Ctrl+C), every file and settings.json are put back as they were; added exclusions are
-kept on purpose (an extra exclusion only means less logging) and are reported.
-
-Exit codes: 0 done, 1 a check failed or an error, 2 bad arguments, 3 cancelled.
+Order: checks, parts, exclusions, plan, "yes", files, exclude/setup, guard self-check, hooks in
+settings.json, manifest. A failure after the first file write puts every file back; exclusions stay.
+`onFailure: block` never goes on Edit|Write|NotebookEdit. Behaviour and exit codes: docs/install-common.md.
 """
 from __future__ import annotations
 
@@ -47,14 +30,13 @@ from guildhall_setup import settings as st  # noqa: E402
 from guildhall_setup.render import UnsafePathError, check_path  # noqa: E402
 
 EXIT_OK, EXIT_FAIL, EXIT_ARGS, EXIT_CANCEL = 0, 1, 2, 3
-# Claude Code versions below this apply the analysts' frontmatter hook barrier unreliably (spec).
+# Below this version the analysts' frontmatter hook barrier is applied unreliably.
 MIN_CLAUDE = (2, 1, 295)
-# The hooks are exec form (`command` + `args`); `args` was added in 2.1.139. Older versions ignore it
-# and would start python.exe without the script, so no hook would work: refused, not just warned.
+# Exec-form hooks need `args` (2.1.139); older versions would start python.exe without the script,
+# so no hook would work: refused, not just warned.
 MIN_CLAUDE_HOOK_ARGS = (2, 1, 139)
-# The hook key `onFailure` ("block": a guard that cannot start, crashes or times out blocks the call)
-# is documented from 2.1.295. Whether older versions reject the unknown key is not verified, so it is
-# written only when the detected version is at least this; otherwise the guard fails open (warned).
+# `onFailure: block` is documented from 2.1.295; whether older versions reject the key is not
+# verified, so below it the guard is written failing open.
 MIN_CLAUDE_ON_FAILURE = (2, 1, 295)
 GUARD_SCRIPT = "github_guard.py"
 # Harmless input for the pre-connect self-check of github_guard: must produce no output and exit 0.
@@ -361,18 +343,16 @@ def _common_module():
 
 
 def override_honoured(override: str, claude: Path) -> bool:
-    """Whether the hooks would use this AGENT_STACK_DATA: absolute and listed in the user's
-    agent-stack/data-dir.txt. (The hooks also ignore it inside a session's cwd; that depends on the
-    project, so it is not counted here.)"""
+    """Whether the hooks would use this AGENT_STACK_DATA. Their check against a session's cwd
+    depends on the project and is left out."""
     path = Path(override).expanduser()
     return path.is_absolute() and _common_module().override_allowed(path, claude / "agent-stack")
 
 
 def check_data_dir(args, settings: dict, logging_new: bool, excludes: list[str], out,
                    claude: Path | None = None) -> None:
-    """The exclusions and the first-run flag go to ~/.claude/agent-stack. With an AGENT_STACK_DATA the
-    hooks honour, they read another folder and would log the excluded projects, so refuse instead.
-    An override the hooks ignore (not absolute, or not listed in data-dir.txt) is only noted."""
+    """Refuse when the hooks honour an AGENT_STACK_DATA: they would read another folder than the one
+    the exclusions go to. An ignored override is only noted."""
     override = data_dir_override(settings)
     if not override or not (logging_new or excludes):
         return
@@ -485,9 +465,8 @@ def run_hook(command: str, args, payload: dict, timeout: int, cwd: str) -> tuple
 
 
 def check_guard(settings: dict, desired: list[st.HookEntry], claude: Path) -> None:
-    """Run every github_guard command that `settings` will hold, exactly as written there, with a
-    harmless PreToolUse input. Anything but exit 0 with no output raises StepError, so nothing is
-    connected (with `onFailure: block` a broken guard would block every command)."""
+    """Run each github_guard command exactly as `settings` will hold it, with a harmless input.
+    Anything but exit 0 and no output raises StepError: a broken blocking guard blocks every command."""
     seen = set()
     for entry in desired:
         if st.script_name(entry.words()) != GUARD_SCRIPT:

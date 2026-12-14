@@ -255,7 +255,7 @@ class CheckLocalAiTest(unittest.TestCase):
         self.write(base, agent_text("local-ai-app-a", tools="tools: Read, Grep"))
         self.assertEqual(self.rules(check_local_ai(self.root, private)), ["R32"])
         self.assertEqual(check_local_ai(self.root), [])
-        # A baseline inside the repo is no longer used.
+        # A baseline inside the repo is ignored.
         self.write(self.root / "_baseline" / "local-ai" / "agents" / "local-ai-app-a.md",
                    agent_text("local-ai-app-a", tools="tools: Read"))
         self.assertEqual(check_local_ai(self.root), [])

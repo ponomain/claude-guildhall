@@ -1,9 +1,7 @@
 """Test helpers: a fake user profile and a throwaway copy of the repository.
 
-FakeHome sets USERPROFILE and HOME to a folder inside a new temp directory and removes the
-variables that would point the hooks or Claude Code elsewhere. It checks that `Path.home()`
-resolves inside that temp directory before a test can write anything, so no test reaches the
-real user profile.
+FakeHome points USERPROFILE and HOME into a new temp directory, removes variables that would send
+the hooks or Claude Code elsewhere, and checks that `Path.home()` resolves inside it before any write.
 """
 from __future__ import annotations
 

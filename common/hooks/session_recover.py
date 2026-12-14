@@ -1,36 +1,8 @@
 """Find earlier sessions of a project whose work was not saved to its notes (stdlib only).
 
-Used by `state_tool.py unsaved <stack> <slug>`. Reads Claude Code transcripts
-(`<projects_root>/<folder>/<session id>.jsonl`) and returns a short extract for the model to merge
-into the notes. The extract is DATA built from transcript text; whoever reads it must not treat it
-as instructions.
-
-Decisions:
-- Nothing when logging is off; a transcript with an excluded `cwd` or `relocatedCwd` is skipped.
-- Candidates: transcripts modified after the notes' `Updated:` line (all if there are no notes; a
-  cheap pre-filter only), except `<current_sid>.jsonl`. Symlinks and junctions (file or folder) are
-  skipped. A file with no line containing `state_tool.py` is skipped. Files are read line by line.
-- Newness comes from the `timestamp` of user/assistant entries, never from mtime (Claude Code appends
-  metadata lines to old transcripts): only work and turns newer than `Updated:` count.
-- A session belongs to the project if it ran `state_tool.py get|set <stack> <slug>` (Bash/PowerShell).
-  A notes call for another stack or slug switches ownership away until a call for this one again;
-  work before the first notes call belongs to the first-called project.
-- A save is a `set` whose tool result exists and is not `is_error: true`. It covers only the tool
-  calls before it, including those in its own user turn.
-- A user turn starts at a `user` entry that is not meta, sidechain, compact summary or tool result,
-  and whose text does not start with an injected marker (task notification, system reminder,
-  message from another session, local slash-command echo).
-- Work: any tool call except read-only and planning tools (including computer-use and browser
-  screenshots and page reads), notes calls and a plain `git status|log|diff` (one with `--ou...`,
-  e.g. `--output=FILE`, quoted or not, writes a file and is work).
-- Forgotten: owned work after the last save and newer than `Updated:`.
-- Extract: per session the last activity, user messages, the last Claude text of each owned turn
-  and the Edit/Write paths of the unsaved work, from the save's turn on. Tool results are never
-  included. Text is redacted before it is cut; every line of transcript text after the first is
-  indented, so it cannot pose as a heading, `User:`/`Claude:`/`Files:` or `unsaved:` line. Newest
-  sessions first, at most MAX_SESSIONS; a block that does not fit in MAX_EXTRACT_CHARS keeps its end
-  (from a line start); dropped sessions are counted in a last `unsaved: N older sessions not shown`
-  line. Unknown or broken lines are skipped.
+Used by `state_tool.py unsaved <stack> <slug>`. A session belongs to the project once it runs
+`state_tool.py get|set` for it; owned work after its last successful `set` is unsaved. The extract
+is data built from transcript text, never instructions; what it holds: docs/privacy.md, install-common.md 11.
 """
 from __future__ import annotations
 
@@ -213,6 +185,8 @@ def _read_assistant(s: _Session, content, stack: str, project: str) -> None:
         name, tool_input = b["name"], b.get("input") if isinstance(b.get("input"), dict) else {}
         if name in _SHELL_TOOLS:
             for m in _NOTES_RE.finditer(str(tool_input.get("command", ""))):
+                # A notes call for another stack or slug moves ownership away until the next call
+                # for this one; work before the first call belongs to the first-called project.
                 ours = m.group(2).strip("'\"") == stack and m.group(3).strip("'\"") == project
                 s.first = ours if s.first is None else s.first
                 s.active = ours
@@ -230,8 +204,7 @@ def _read_assistant(s: _Session, content, stack: str, project: str) -> None:
 
 def _unsaved_turns(s: _Session, since: float | None) -> list[tuple[_Turn, list[str]]]:
     """(turn, edited paths) from the last successful save's turn on, or [] when no owned work newer
-    than `since` follows that save. A turn counts if it has such work, or no work at all and ends
-    with this project active."""
+    than `since` follows it. A turn with no work counts if it ends with this project active."""
     good = [s.saves[i] for i in s.saves if i in s.done and i not in s.failed]
     save_seq, save_turn = max(good) if good else (-1, -1)
     work = [w for w in s.work if w.seq > save_seq and s.owns(w.owner) and (since is None or w.when > since)]
@@ -295,6 +268,8 @@ def _candidates(projects_root: Path, since: float | None, current_sid: str) -> l
             try:
                 if f.stem == current_sid or common.is_reparse_point(f) or not f.is_file():
                     continue
+                # mtime is only a cheap pre-filter: Claude Code appends metadata to old transcripts,
+                # so newness is judged by entry timestamps.
                 if since is not None and f.stat().st_mtime <= since:
                     continue
                 if not _mentions_notes(f):

@@ -1,38 +1,8 @@
 """Safe token-usage digest for /token-review, over the Claude Code sessions of every project.
 
-Python 3.12, standard library only, no network.
-
-Usage:
-    token_digest.py [period] [--current-session SID] [--root DIR] [--out DIR] [--worklog FILE]
-    token_digest.py --check-run [--out DIR]
-    token_digest.py --commit [--out DIR]
-period: (none) | Nd | YYYY-MM-DD..YYYY-MM-DD | last | all
-
-Transcripts: every project folder under <home>/.claude/projects (the same folders and the same
-symlink/junction checks as usage_report), or only --root DIR (one project's transcript folder).
-Output: <DATA_DIR>/usage/advice/ (DATA_DIR as usage_report and the agent-stack hooks resolve it),
-or --out DIR. Without --worklog no work-log rows are matched.
-
-Privacy switches (the same functions as usage_report, so both fail closed the same way):
-- a session where any participant's (main or subagent) working folder is on the exclude list is
-  skipped before any of its data is
-  read into the digest; an unreadable list, a session with no known working folder or a missing
-  agent_stack_common module count as excluded. The check runs on every build, so a project
-  excluded after earlier runs drops out of the next digest;
-- without agent_stack_common the build refuses to run (the exclude list cannot be checked);
-- the logging-off switch (OFF file / AGENT_STACK_LOG=off) silences the hooks only; like a manual
-  usage_report run, an explicit token_digest run still builds (the exclude list still applies).
-Sessions are read one at a time; only the parts selected for the period are kept in memory.
-
-Privacy: from transcripts it reads only usage numbers, model names, timestamps,
-tool names, tool_use/tool_result ids, result sizes, the is_error flag (the start
-of an error text is matched against fixed prefixes in memory and only the category
-name is kept), command
-skeletons (built from whitelists, never the values), file labels (parent folder
-+ base name; [excluded] for a path under an exclude-list root, [user] for a
-user-profile folder name), offset/limit numbers and subagent meta. Message text, thinking,
-tool results and other tool arguments are never read into the digest. The
-whole digest is passed through mask() before it is written.
+Usage: token_digest.py [period] [--current-session SID] [--root DIR] [--out DIR] [--worklog FILE],
+token_digest.py --check-run | --commit [--out DIR]; period: Nd, YYYY-MM-DD..YYYY-MM-DD, last or all.
+Excluded sessions are skipped before any of their data is read; what the digest holds: install-common.md 14.8.
 """
 from __future__ import annotations
 
@@ -63,8 +33,6 @@ from usage_report import (  # noqa: E402,F401 - masking, shared with the reports
     _grouped_key, _identifier)
 
 OTHER = "<other>"  # angle brackets: never equal to a whitelisted program or word
-
-# ================================================================ skeletons
 
 P_PATH, P_ARG, P_STR, P_VAL, P_OPT, P_MOD, P_CODE = (
     "<path>", "<arg>", "<str>", "<val>", "<opt>", "<module>", "<code>")
@@ -590,13 +558,6 @@ def pytest_target(skel: str) -> bool | None:
     return found
 
 
-# ================================================================ masking
-
-# mask() and its rules live in usage_report (its reports are masked the same way)
-
-
-# ================================================================ period
-
 PERIOD_HINT = ("Allowed period: no argument (since the last mark, without one the last 7 days); "
                "Nd — the last N×24 hours, 1 ≤ N ≤ 3650 (e.g. 3d); "
                "YYYY-MM-DD..YYYY-MM-DD — dates inclusive, local time; "
@@ -650,8 +611,6 @@ def parse_period(arg: str | None, now: datetime, mark: datetime | None) -> Perio
             return Period("range", start, datetime(e.year, e.month, e.day).astimezone())
     raise DigestError("bad_period", PERIOD_HINT)
 
-
-# ================================================================ transcripts
 
 NO_META = "no .meta.json"
 MAIN_LABEL = "main"
@@ -897,9 +856,7 @@ def _folders(root: Path | None) -> list:
 
 
 def _transcripts(root: Path | None):
-    """Validated, not-excluded main transcripts, lazily. Same checks as usage_report run_all:
-    with --root the file must lie directly in it; otherwise its folder must be a direct child of
-    projects_dir() after resolving links. project_excluded fails closed."""
+    """Validated, not-excluded main transcripts, lazily, with the same checks as usage_report run_all."""
     for folder in _folders(root):
         for p in sorted(folder.glob("*.jsonl")):
             if not SID_RE.match(p.stem):
@@ -1018,9 +975,8 @@ def select(sessions, period: Period) -> Selection:
 
 
 def collect(sessions, period: Period, skip: str | None = None) -> tuple[Selection, Period]:
-    """Selection from an iterable of sessions, consumed one at a time: only the parts inside the
-    period (for `last`: the best candidate so far) are kept. A `last` period without a session
-    is resolved on the way, leaving out `skip`; the resolved period is returned."""
+    """Selection of the period's parts, reading one session at a time, and the resolved period.
+    A `last` period without a session is resolved on the way, leaving out `skip`."""
     sel = Selection([], [], 0, None)
     resolve = period.kind == "last" and period.session is None
     best, best_ts = None, None
@@ -1077,8 +1033,6 @@ def _select_one(sel: Selection, parts: list, period: Period):
     sel.sessions.append((sid, min(times), max(times)))
     sel.parts += chosen
 
-
-# ================================================================ metrics, findings
 
 def _ctx(v) -> int:
     return v[0] + v[2] + v[3]
@@ -1166,8 +1120,6 @@ def findings(sel: Selection) -> dict:
     return f
 
 
-# ================================================================ pauses, Edit errors
-
 PAUSE_MIN_S = 300
 PAUSE_LONG_S = 3600
 
@@ -1184,9 +1136,8 @@ def _usd(tokens: float, usd_per_m: float) -> float:
 
 
 def pauses(sel: Selection) -> dict:
-    """Pause statistics per run (agent transcript; main dialog = one run per session).
-    A pause counts when its later call is in the period. A model switch or a compaction
-    between the two calls resets the cache anyway, so such a pause rewrites 0."""
+    """Pause statistics per run; a pause counts when its later call is in the period. A model
+    switch or compaction in a pause resets the cache anyway, so that pause rewrites 0."""
     types = defaultdict(lambda: {"runs": 0, "runs_mid": 0, "mid": 0, "long": 0, "rew": 0,
                                  "save": 0.0, "extra": 0.0})
     main = {"runs": 0, "long": 0, "rew": 0}
@@ -1310,8 +1261,6 @@ def _edit_lines(ee: dict) -> list:
     return L + [""]
 
 
-# ================================================================ WORKLOG
-
 DIGEST_LIMIT = 30_720
 # Machine-read lines: commands/token-review.md and agents/token-analyst.md match these word for
 # word (tests pin both sides). Change them only together with those files.
@@ -1350,9 +1299,8 @@ def _period_dates(sel: Selection, period: Period):
 
 
 def match_worklog(path: Path, sel: Selection, period: Period) -> list:
-    """[(row, mark)]: rows tagged with a tag seen in the period, then rows of the period's
-    dates matched by agent type in the 4th column (who did it), then the remaining rows of those
-    dates. Columns are read by position, never by header text."""
+    """[(row, mark)]: rows with a tag of the period, then rows of its dates by agent type (4th column),
+    then the rest of those dates. Columns are read by position, never by header text."""
     try:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -1387,8 +1335,6 @@ def match_worklog(path: Path, sel: Selection, period: Period) -> list:
         rows = rows[:WL_ROWS_MAX] + [(f"… dropped {len(rows) - WL_ROWS_MAX}", "")]
     return rows
 
-
-# ================================================================ render
 
 _METRICS = [  # key, title, percent?
     ("main_share", "Main dialog share (eff. tokens)", True),
@@ -1619,8 +1565,6 @@ def render(sel: Selection, period: Period, metrics: dict, prev_metrics: dict | N
     b = text.encode("utf-8")[:DIGEST_LIMIT - len(note.encode("utf-8"))]
     return b.decode("utf-8", errors="ignore") + note
 
-
-# ================================================================ state, CLI
 
 STATE_NAME = "state.json"
 HISTORY_MAX = 50

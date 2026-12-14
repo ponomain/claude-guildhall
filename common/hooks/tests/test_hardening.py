@@ -43,8 +43,6 @@ def _make_junction(link: Path, target: Path) -> bool:
     return proc.returncode == 0 and link.exists()
 
 
-# ---------------------------------------------------------------- 2. redact
-
 class RedactNewRulesTests(unittest.TestCase):
     def test_authorization_headers(self):
         tok = "abcDEF123456" + "x" * 10
@@ -137,8 +135,6 @@ class RedactNewRulesTests(unittest.TestCase):
         self.assertLess(time.perf_counter() - start, 2.0)
 
 
-# ---------------------------------------------------------------- 3. data_dir
-
 class DataDirTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -165,8 +161,6 @@ class DataDirTests(unittest.TestCase):
         with mock.patch.dict(os.environ, self._env(sibling)):
             self.assertEqual(common.data_dir(), sibling)
 
-
-# ---------------------------------------------------------------- 5. append_jsonl reparse points
 
 @unittest.skipUnless(os.name == "nt", "junctions are Windows-only")
 class AppendReparseTests(unittest.TestCase):
@@ -212,8 +206,6 @@ class AppendReparseTests(unittest.TestCase):
         self.assertTrue(common.append_jsonl(self.dd / "worklog" / "x.jsonl", {"a": 1}))
         self.assertTrue(common.is_reparse_point(self.dd) is False)
 
-
-# ---------------------------------------------------------------- 1. state_tool
 
 class _CliCase(unittest.TestCase):
     def setUp(self):
@@ -367,8 +359,6 @@ class InboxTests(_CliCase):
         self.assertEqual(self._run(["set", "jvm", SLUG, "Goal", "--from-inbox"])[0], 2)
         self.assertEqual(self._run(["set", "jvm", SLUG, "Goal", "--other", HEX + ".txt"])[0], 2)
 
-
-# ---------------------------------------------------------------- 4. agent_log / retro_guard
 
 @unittest.skipUnless(os.name == "nt", "fixtures use Windows paths")
 class AgentLogContainmentTests(unittest.TestCase):

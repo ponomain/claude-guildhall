@@ -35,9 +35,7 @@ class DepthError(Exception):
     pass
 
 
-# --------------------------------------------------------------------------
-# Shell-ish parser (bash / PowerShell / cmd). Produces simple commands.
-# --------------------------------------------------------------------------
+# Shell-ish parser for bash, PowerShell and cmd. Produces simple commands.
 
 class Cmd:
     __slots__ = ("words", "redirs", "sep", "dialect")
@@ -64,7 +62,6 @@ class Parser:
         p.parse(0, None)
         self.notes.extend(p.notes)
 
-    # -- main loop ---------------------------------------------------------
     def parse(self, i, closer):
         s, n, d = self.s, self.n, self.d
         local = []
@@ -210,7 +207,6 @@ class Parser:
         self._pipelines(local)
         return n
 
-    # -- pieces --------------------------------------------------------------
     def _squote(self, i, app):
         s, n = self.s, self.n
         while True:
@@ -410,10 +406,6 @@ def norm_name(w):
     return w
 
 
-# --------------------------------------------------------------------------
-# Paths
-# --------------------------------------------------------------------------
-
 _HOME_VARS = re.compile(
     r"^(~|\$home|\$\{home\}|\$env:userprofile|\$\{env:userprofile\}|\$env:home|"
     r"%userprofile%|\$userprofile|\$\{userprofile\})(?=/|$)", re.I)
@@ -488,10 +480,6 @@ def protected_hit(t):
     t2 = t.rstrip("/")
     return t2 in PROTECTED or any(p.startswith(t2 + "/") for p in PROTECTED if t2)
 
-
-# --------------------------------------------------------------------------
-# Command analysis
-# --------------------------------------------------------------------------
 
 GH_VERBS = {
     "create", "merge", "comment", "edit", "close", "reopen", "review", "ready",
@@ -568,7 +556,6 @@ def analyze(words, redirs, dialect, ctx, depth):
             ctx.add("ask", "indirect command name with GitHub-like arguments")
         return
 
-    # ---- wrappers -------------------------------------------------------
     if name in ("sudo", "doas", "nohup", "time", "command", "builtin", "exec", "nice",
                 "stdbuf", "env", "xargs", "timeout", "winpty", "call", "caffeinate"):
         k = 0
@@ -629,7 +616,6 @@ def analyze(words, redirs, dialect, ctx, depth):
             analyze([fp] + extra, [], dialect, ctx, depth)
         return
 
-    # ---- nested shells --------------------------------------------------
     if name in ("eval",):
         return check_script(" ".join(args), "bash", ctx, depth + 1)
     if name in ("iex", "invoke-expression"):
@@ -710,7 +696,6 @@ def analyze(words, redirs, dialect, ctx, depth):
                 return cj([args[k][2:]] + args[k + 1:])
         return
 
-    # ---- cwd tracking ----------------------------------------------------
     if name in ("cd", "chdir", "pushd", "set-location", "sl", "push-location"):
         targets = [a for a, x in zip(args, al)
                    if (x == "-" or not x.startswith("-")) and x not in ("/d",)]
@@ -722,7 +707,6 @@ def analyze(words, redirs, dialect, ctx, depth):
             ctx.cwd = norm_path(targets[0], ctx.cwd)
         return
 
-    # ---- rules -----------------------------------------------------------
     if name == "git":
         return _git(args, ctx)
     if name == "gh":
@@ -975,10 +959,6 @@ def _delete(name, args, ctx):
                 ctx.add("ask", "recursive delete (%s %s) needs your approval" % (name, part))
 
 
-# --------------------------------------------------------------------------
-# Non-shell tools
-# --------------------------------------------------------------------------
-
 MCP_SUBSTR = ("create", "update", "merge", "push", "delete", "add", "fork", "close",
               "comment", "edit", "submit")
 MCP_TOKENS = {"write", "rerun", "cancel", "dispatch", "assign", "dismiss", "remove",
@@ -1017,10 +997,6 @@ def _file_tool(tool_input, ctx):
     elif "/.github/workflows/" in n:
         ctx.add("ask", "edit of a GitHub workflow file needs your approval")
 
-
-# --------------------------------------------------------------------------
-# Entry points
-# --------------------------------------------------------------------------
 
 def decide(payload):
     """Return (decision or None, reason). Raises on malformed payload."""

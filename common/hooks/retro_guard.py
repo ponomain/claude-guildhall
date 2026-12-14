@@ -1,23 +1,8 @@
-"""PreToolUse barrier for the ``retro-analyst`` agent (plan P2, task 6).
-
-Output contract: exit 2 plus ``denied: <reason>`` on stderr. Declared in
-the agent's own frontmatter, so it runs only while that agent runs. Default deny: anything not on
-the allow list, any malformed input and any error of this script exits 2. On exit 2 stderr carries
-only ``denied: <reason>``; stdout is always empty; no path, value or traceback is ever printed.
-
-Allowed (everything else is denied, including Bash, Edit, WebFetch and every MCP tool):
-- ``Read``/``Grep`` of exactly ``<dd>\\retro\\digest.md`` (reason ``digest``); the requested path
-  must resolve to that file, so a symlink/junction anywhere on the way out is refused.
-- ``Write`` of a new ``<dd>\\reports\\retro-YYYY-MM-DD[suffix].md`` whose parent resolves to
-  ``<dd>\\reports`` (reason ``report``). ``reports`` may not exist yet (the Write tool creates it).
-The canary ``barrier-canary.txt`` is denied and logged with the ``canary`` flag.
-
-Every decision is one line in ``<dd>\\retro\\guard.log``:
-``time<TAB>agent_type<TAB>tool<TAB>allow|deny<TAB>reason<TAB>canary|-[<TAB>build_id]`` (no paths).
-If guard.log or its folder is a symlink/junction the line is skipped silently (decision unchanged).
-``build_id`` is the first line of the canary (written by ``retro_digest.py`` per build); it is
-omitted when there is no valid canary. ``retro_digest.py --check-run`` counts only lines with the
-current build id and relies on the allow reasons being only ``digest``/``report``.
+"""PreToolUse barrier for ``retro-analyst``, declared in its frontmatter. Default deny: anything not
+allowed, malformed input or any error exits 2, with only ``denied: <reason>`` on stderr.
+Allowed: Read/Grep of exactly retro\\digest.md and Write of a new reports\\retro-YYYY-MM-DD*.md,
+both checked after resolving, so a link on the way is refused. Each decision is one guard.log line
+without paths; ``retro_digest.py --check-run`` relies on its build id and the reasons digest/report.
 """
 from __future__ import annotations
 
@@ -69,12 +54,8 @@ def _deny(reason: str, canary: bool = False) -> Decision:
 
 
 def _clean(raw: object, cwd: object = None) -> str | None:
-    """Absolute, lexically safe local Windows path, or None.
-
-    Rejects UNC/device prefixes, ``:`` other than ``X:\\``, drive-relative and root-relative
-    paths, ``~``, ``..`` and components ending in a dot or space, control/wildcard characters.
-    A relative path is joined to ``cwd``, which must itself pass these checks.
-    """
+    """Absolute, lexically safe local Windows path, or None. A relative path is joined to ``cwd``,
+    which must pass the same checks."""
     if not isinstance(raw, str) or not raw or _BAD_CHARS.search(raw):
         return None
     s = raw.replace("/", "\\")

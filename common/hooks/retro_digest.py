@@ -1,31 +1,8 @@
-"""Retro-review digest for the ``retro-analyst`` agent (plan P2, task 6).
-
-Offers period forms, --check-run, --commit and a barrier canary; stdlib only and
-self-contained.
-
-Usage:
-    retro_digest.py [period]      build <dd>\\retro\\digest.md (+ pending.json, canary)
-    retro_digest.py --commit      move marks in <dd>\\reviewed.json to pending.json
-    retro_digest.py --check-run   prove the retro_guard barrier worked since the last build
-period: (none: since the marks, else last 7 days) | Nd | YYYY-MM-DD..YYYY-MM-DD | last | all
-
-Exit codes: 0 ok; 1 barrier not confirmed / internal error; 2 bad arguments or nothing to
-commit; 3 nothing to review.
-
-Inputs (written by agent_log.py): ``<dd>\\worklog\\<YYYY-MM>.jsonl`` rows
-``{v:1, ts, session, project, agent, tag, mode, files, duration_s, summary, key}`` and
-``<dd>\\ai-log\\<slug>\\<YYYY-MM-DD>.jsonl`` rows ``{v:1, ts, session, kind:"prompt", text}``.
-Bad JSON, non-objects, unknown ``v`` and missing/unparseable ``ts`` are skipped and counted.
-``<dd>\\retro\\decisions.md`` (past advice decisions, appended by /retro-review) goes in as one
-more data envelope, newest rows kept within DECISIONS_CAP.
-
-Safety: every record is re-redacted, capped, stripped of control/format characters and wrapped in
-an UNTRUSTED-DATA envelope with a per-build random nonce; the nonce and the marker text are
-neutralised inside records. Names in the (trusted) stats tables are reduced to plain tokens.
-Writes only under ``<dd>\\retro\\`` and to ``<dd>\\reviewed.json``.
-
-Explicit periods never prepare a mark move: only a default (mark-based) build writes
-pending.json; any other build deletes a stale one, so ``--commit`` then refuses.
+"""Retro-review digest for ``retro-analyst``: `[period]` builds it, --commit moves the review
+marks, --check-run proves the retro_guard barrier worked. Exit codes: 0 ok; 1 barrier not
+confirmed or internal error; 2 bad arguments or nothing to commit; 3 nothing to review.
+Only a build without a period prepares a mark move; any other build deletes it, so --commit then
+refuses. How records are made safe for the analyst: docs/workflows.md, /retro-review.
 """
 from __future__ import annotations
 
@@ -106,8 +83,6 @@ class Digest:
     cut: int = 0
 
 
-# ---------------------------------------------------------------- small helpers
-
 def _now() -> datetime:
     return datetime.now().astimezone()
 
@@ -159,8 +134,6 @@ def load_marks(dd: Path) -> dict:
     return {k: v for k, v in raw.items() if k in SOURCES and _parse_ts(v) is not None}
 
 
-# ---------------------------------------------------------------- period
-
 def parse_period(arg: str | None, now: datetime) -> Period:
     if arg is None:
         return Period("mark")
@@ -186,8 +159,6 @@ def parse_period(arg: str | None, now: datetime) -> Period:
     return Period("range", datetime(a.year, a.month, a.day).astimezone(),
                   datetime(e.year, e.month, e.day).astimezone())
 
-
-# ---------------------------------------------------------------- loading
 
 @dataclass
 class _Row:
@@ -282,8 +253,6 @@ def select(rows: list[_Row], period: Period, marks: dict, now: datetime) -> list
             if (period.start is None or r.ts >= period.start) and (period.end is None or r.ts < period.end)]
 
 
-# ---------------------------------------------------------------- stats
-
 def _norm_prompt(text: str) -> str:
     return " ".join(re.sub(r"[\W_]+", " ", text.casefold()).split())
 
@@ -375,8 +344,6 @@ def render_stats(s: dict, skipped: int) -> list[str]:
     return L
 
 
-# ---------------------------------------------------------------- records
-
 _DROP_CATS = {"Cc", "Cf", "Co", "Cs", "Zl", "Zp"}
 
 
@@ -403,9 +370,8 @@ def _neutral(text: object, cap: int, nonce: str) -> str:
 
 
 def _decisions_block(dd: Path, nonce: str) -> str:
-    """Rows of <dd>\\retro\\decisions.md (written by /retro-review), newest kept, as one data
-    envelope; "" if the file is missing, unreadable, empty, not a plain file, or it or retro\\ is a
-    reparse point (symlink, junction)."""
+    """Newest rows of decisions.md as one data envelope; "" if the file is missing, unreadable,
+    empty, or it or retro\\ is not a plain file or folder (a link, a junction)."""
     p = _retro(dd) / DECISIONS_NAME
     try:
         if common.is_reparse_point(_retro(dd)) or common.is_reparse_point(p) or not p.is_file():
@@ -458,8 +424,6 @@ def _record(r: _Row, nonce: str) -> str:
     lines.append(END.format(nonce=nonce))
     return "\n".join(lines) + "\n\n"
 
-
-# ---------------------------------------------------------------- build
 
 def _retro(dd: Path) -> Path:
     return Path(dd) / RETRO_DIR
@@ -553,8 +517,6 @@ def build(dd: Path, marks: dict, period: str | None = None, now: datetime | None
     return Digest(path, n_wl, n_pr, skipped, pending if per.kind == "mark" else {}, stats, cut)
 
 
-# ---------------------------------------------------------------- commit / check-run
-
 def commit(dd: Path) -> tuple[int, str]:
     dd = Path(dd)
     pend_path = _retro(dd) / PENDING_NAME
@@ -574,10 +536,8 @@ def commit(dd: Path) -> tuple[int, str]:
 
 
 def check_run(dd: Path) -> tuple[bool, str]:
-    """A guard.log line belongs to the current build only if its 7th field equals the build id
-    from build.json (no timestamps: the wall clock is too coarse to order the build against a
-    deny). Lines without it (older builds, old 6-field format) are ignored. guard.log is
-    written only by retro_guard, never by the analyst, so lines cannot be forged by it."""
+    """Count only guard.log lines whose 7th field is the current build id: the clock is too coarse
+    to order a build against a deny. Only retro_guard writes guard.log, so the analyst cannot forge it."""
     retro = _retro(dd)
     b = _read_json(retro / BUILD_NAME)
     build_id = b.get("build_id") if isinstance(b, dict) else None
@@ -603,8 +563,6 @@ def check_run(dd: Path) -> tuple[bool, str]:
         return False, "no_canary_deny"
     return True, "ok"
 
-
-# ---------------------------------------------------------------- CLI
 
 def _parse_args(argv: list[str]) -> tuple[str, str | None]:
     mode, period = "build", None

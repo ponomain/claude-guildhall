@@ -1,18 +1,8 @@
 """What an install or update will do to the files under `.claude`, and doing it with rollback.
 
-- build_plan only reads. Each wanted file is `create` (absent), `unchanged` (same bytes),
-  `update` (ours per the manifest and not edited since) or `conflict` (someone else's file, or ours
-  edited after install). Manifest files no longer wanted are `remove` when unedited, else `kept`.
-- Every destination is checked against the manifest rules and must not have a symlink or junction
-  on its way below `.claude` (PlanError), so nothing is written through a link to another place.
-- apply writes through a Journal that records the previous bytes of every path it touches and
-  every folder it creates. On any error, including Ctrl+C, it restores them and re-raises.
-  `apply_with_journal` hands the journal to the caller, so install.py can also undo the files when
-  a later step (exclusions, hooks, manifest) fails.
-- A replaced conflict is first copied to `agent-stack/backup/<stamp>/<dest>` and listed in the
-  manifest; removing the file later (dropped part or uninstall) moves that copy back.
-- Folders emptied by a removal are deleted up to, not including, the top-level folders
-  (`agents`, `skills`, `commands`, `agent-stack`). Data under `agent-stack` is never touched.
+build_plan only reads; apply writes through a Journal that restores every touched path on any
+error, Ctrl+C included. A destination with a link or junction on its way below `.claude` is refused.
+What is replaced, backed up and removed: docs/install-common.md, "The installer".
 """
 from __future__ import annotations
 

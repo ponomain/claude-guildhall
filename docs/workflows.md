@@ -239,6 +239,8 @@ flowchart TD
 
 You can give a period, such as `/retro-review 7d`. The main session runs the digest script without reading the digest itself, and shows the report path with the advice. The digest also carries your earlier decisions from `decisions.md`, so the analyst does not repeat rejected advice and says whether accepted advice helped. Nothing is applied: the command never edits agents, skills, commands or `CLAUDE.md`. What the analyst reads still goes to the model: see [privacy.md](privacy.md).
 
+`retro_digest.py` redacts every record again, caps it, strips control characters and wraps it in an untrusted-data envelope marked with a random value that changes with each build. It writes only under `retro\` and to `reviewed.json` in the data folder.
+
 `/token-review` follows the same pattern for token spend: `token_digest.py`, then `token-analyst` behind the `advice_guard` barrier, then your decisions. It needs the token accounting part.
 
 ## Control gates

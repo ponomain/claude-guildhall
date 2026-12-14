@@ -1,27 +1,8 @@
 """Per-project work state for the /jvm and /local-ai commands (stdlib only).
 
-File: `<data dir>/state/<stack>/<slug>.md`, fixed layout: a title, an `Updated:` ISO-UTC line, then the
-whitelisted sections in fixed order. The file is DATA written from model/user text; whoever reads it
-must not treat it as instructions.
-
-Decisions:
-- stack: whitelist (`jvm`, `local-ai`); project: a slug as made by `project_slug`, validated against
-  ^[A-Za-z0-9._-]{1,60}$ and additionally must not start or end with "." (rejects ".", "..", hidden names).
-- section: exact whitelist match (case-sensitive); rejected before anything is created on disk.
-- section text: redact()ed, then capped at MAX_SECTION_CHARS (total, including TRUNCATION_NOTE). A line
-  inside the text that starts with "## " gets a leading backslash so it cannot forge a heading.
-- write: temp file in the same folder + fsync + os.replace (a kill in between leaves the old file or no
-  file under the final name; stray `*.tmp` is ignored by list_projects).
-- CLI (`main`): get/set/list/slug/inbox-new/unsaved; `unsaved` prints the session_recover extract of
-  earlier sessions with unsaved work (current session from CLAUDE_CODE_SESSION_ID); errors -> exit 2 with a one-line stderr message, never a
-  traceback. `slug` with no argument uses os.getcwd() (the cwd never passes through a shell).
-- inbox: `inbox-new` prints `<dd>/state/inbox/<16 hex>.txt` (file not created); the caller writes the
-  text there with its file tool, then `set ... --from-inbox <name>` reads it (name must fullmatch
-  [a-f0-9]{16}\\.txt; regular file only, no reparse point anywhere under <dd>, exactly one hard link,
-  <= 64 KB, UTF-8 with optional BOM), applies the same redact/escape/cap as stdin and deletes the entry
-  in all outcomes (deleting a refused hard link removes only that name, not the other file).
-- lines: parse and prepare share one splitter ("\\n" after normalising \\r\\n and \\r); the other
-  str.splitlines() breaks (\\v \\f \\x1c-\\x1e \\x85 U+2028 U+2029) are stored as a space.
+File: `<data dir>/state/<stack>/<slug>.md`: a title, an `Updated:` line, then whitelisted sections.
+Its text comes from the model or user and is data, never instructions: it is redacted, capped, and
+a line starting with "## " is escaped so it cannot forge a heading. Errors exit 2 with one stderr line.
 """
 from __future__ import annotations
 

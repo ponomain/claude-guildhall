@@ -1,18 +1,8 @@
-"""The six installable parts and the files each one installs.
+"""The six installable parts and the files each one installs (see docs/install-common.md).
 
-Sources follow the spec table and the manual install docs (docs/install-common.md,
-docs/swap-in.md, docs/swap-in-local-ai.md). Tests, `__pycache__` and README files are never
-installed; the guard installs only `github_guard.py` and `explain_guard.py` (both standalone). `jvm` and `local-ai` also install the helper
-scripts their commands call (`state_tool.py`, `session_recover.py`, `agent_stack_cli.py` and the
-shared module) and `DELEGATION.md`, but add no hooks. Either of them installs `commands/memorize.md`,
-which saves the notes of both stacks. `llm-app` installs only its agents and skills plus
-`local-ai/skills/ai-app-security`: no command, hooks or scripts. Any of the three installs the
-generic agent `agents/prompt-engineer.md` once.
-`commands/guildhall.md` is installed with every selection.
-
-Destinations are POSIX-style paths relative to the user-level `.claude` folder. Files under
-`common/commands` and `common/agents` are rendered (tokens and part blocks); all others are copied
-byte for byte (the agent and skill texts use `<DATA_DIR>` as a runtime word, not a token).
+Tests, `__pycache__` and README files are never installed. Destinations are POSIX paths relative to
+`.claude`; files under `common/commands` and `common/agents` are rendered (tokens and part blocks),
+all others are copied byte for byte (`<DATA_DIR>` in agent and skill texts is not a token).
 """
 from __future__ import annotations
 

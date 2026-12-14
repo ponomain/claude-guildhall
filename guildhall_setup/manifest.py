@@ -1,10 +1,8 @@
 """The install manifest: `<CLAUDE_HOME>/agent-stack/install-manifest.json`.
 
-It lists the installed parts, every installed file with the SHA-256 of what was written, the hook
-entries this installer owns in settings.json, and backups of files it replaced. Update and
-uninstall touch only what it lists. Because uninstall deletes the listed files, `load` validates
-every path: a destination must be a plain relative path under one of the folders the installer
-writes to (no `..`, no drive, no backslash), and a backup must lie under `agent-stack/backup/`.
+It lists the installed parts, each file with the SHA-256 of what was written, the owned hook entries
+and backups; update and uninstall touch only what it lists. Because uninstall deletes those files,
+`load` refuses a path outside the installer's folders and a backup outside `agent-stack/backup/`.
 """
 from __future__ import annotations
 

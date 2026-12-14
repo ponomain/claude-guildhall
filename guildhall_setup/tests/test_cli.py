@@ -1,9 +1,7 @@
 """End-to-end tests for install.py on a fake home and a repository copy.
 
-Every test runs inside FakeHome (USERPROFILE and HOME point into a temp folder) and checks that the
-resolved `.claude` lies inside it before install.main runs. `claude --version` is never called.
-
-Run: <PY> -I -B -m unittest discover -s <REPO>\\guildhall_setup\\tests -t <REPO>
+Every test runs inside FakeHome and checks that `.claude` resolves inside it before install.main
+runs. `claude --version` is never called.
 """
 import json
 import os

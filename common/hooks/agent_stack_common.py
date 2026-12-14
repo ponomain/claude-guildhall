@@ -1,29 +1,8 @@
 """Shared core for agent-stack hooks: paths, kill switch, slugs, redaction, JSONL append.
 
-Decisions (stdlib only, no hard Windows-only calls):
-- redact: PEM keys, hf_, github_pat_, gh[pousr]_, sk-, AKIA, password=/:
-  plus profile paths. Windows `X:\\Users\\<name>` (either slash) allows spaces/non-ASCII in <name>
-  and masks up to the next separator/quote (so prose with no separator after it over-masks the
-  rest of the line, capped at 64 chars: fail-safe). `/Users/<name>` and `/home/<name>` mask one
-  whitespace-free segment. The path tail after the name is kept.
-- project_slug: nearest ancestor with `.git` (dir or file) else cwd; `<name>-<sha1[:6]>`, name
-  sanitized+lowercased to [a-z0-9._-], max 40 chars, fallback "project"; hash is over the lowercased,
-  normalized absolute path (no symlink resolution), the path itself never appears in the slug.
-- is_agent_generated: the prompt (leading whitespace ignored) STARTS with a known marker.
-- is_excluded: roots match by path prefix on segment boundary; unreadable list => excluded.
-- append_jsonl: one os.write on an append fd (Windows: FILE_APPEND_DATA handle via guarded ctypes,
-  since CRT O_APPEND lost lines); shrinks the longest top-level string field (adds "truncated":
-  true); never raises. log_error: JSON line in errors.log, class+where only.
-- redact also masks Authorization headers (plain or JSON/dict-quoted), Cookie/Set-Cookie values (to
-  end of line), URL userinfo (user:pass or a bare token), key=value secrets (see the rule comment
-  for its limits), JWTs, Slack xox?- tokens and webhook URLs, GitLab glpat- and Google AIza keys;
-  every rule is linear-time. Not covered: lookalike-letter keys, URL/base64-encoded secrets, a
-  value on the next line.
-- data_dir: AGENT_STACK_DATA is honoured only if absolute, not inside the cwd, and listed in the
-  user's `~/.claude/agent-stack/data-dir.txt` (resolved, case-folded); otherwise the default folder.
-  Not defended: a project `env` that overrides USERPROFILE/HOME itself (see docs/hook-schema.md).
-- append_jsonl refuses (log_error, class only) when the file, its folder or any component up to the
-  data dir is a reparse point (symlink/junction), checked before and after mkdir.
+Standard library only. What redaction covers and misses, and the AGENT_STACK_DATA
+rule: docs/install-common.md, section 11; a project `env` that sets USERPROFILE/HOME is not
+defended against (docs/hook-schema.md). Readers of the exclude list fail closed.
 """
 from __future__ import annotations
 
@@ -53,9 +32,8 @@ _SECRET_RULES = (
     (re.compile(r"sk-[A-Za-z0-9_-]{20,}"), REDACTED),
     (re.compile(r"AKIA[0-9A-Z]{16}"), REDACTED),
     (re.compile(r"(password\s*[=:]\s*)\S+", re.IGNORECASE), r"\g<1>" + REDACTED),
-    # The lookbehinds below make each candidate run start only once, so a failing match cannot be
-    # retried from every character of a long run (linear time on adversarial input; pinned by a test).
-    # JWT: header.payload.signature (the signature part may be empty: alg=none).
+    # Lookbehinds let each candidate run start only once: linear time on adversarial input (a test
+    # pins it). JWT: header.payload.signature; the signature may be empty (alg=none).
     (re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"), REDACTED),
     (re.compile(r"(?<![A-Za-z0-9-])xox[abprs]-[A-Za-z0-9-]{10,}"), REDACTED),  # Slack
     (re.compile(r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}"), REDACTED),  # Google API key
@@ -71,24 +49,18 @@ _SECRET_RULES = (
     # Fail-safe: prose like "the Cookie: header ..." loses the rest of that line.
     (re.compile(r"(?<![A-Za-z0-9])((?:set-)?cookie[\"']?[ \t]*:[ \t]*)[^\r\n]+", re.IGNORECASE),
      r"\g<1>" + REDACTED),
-    # URL userinfo `scheme://user:pass@host` or `scheme://token@host`: keep scheme and host. The
-    # password may contain '@' (greedy up to the last '@' before the path); no '/' or whitespace
-    # inside userinfo. A bare user name (`ssh://git@host`) is masked too (fail-safe).
+    # URL userinfo (`user:pass@`, `token@`, also a bare `git@`): keep scheme and host. The password
+    # may contain '@': greedy up to the last '@' before the path.
     (re.compile(r"(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]{0,30}://)[^\s/@:\"'<>]+(?::[^\s/\"'<>]*)?@"),
      r"\g<1>" + REDACTED + "@"),
-    # key=value / key: value. Keeps the key name (and an opening quote), masks the value up to
-    # whitespace, quote, comma or semicolon. Limits (by design, fail-safe): a key word followed
-    # by '='/':' in prose masks the next word ("token: the count" -> "token: [REDACTED] count");
-    # a key with no '='/':' right after it ("the token count is 5", "password policy") is untouched;
-    # a value that contains spaces is only masked up to the first space; other syntaxes such as
-    # `--token abc` or `token abc` are not covered. JSON/YAML-quoted keys (`"token": "abc"`) are.
-    # Known limits of ALL rules (not fixed): lookalike keys (fullwidth or Cyrillic letters, e.g.
-    # "раssword=x"), URL-encoded or base64-encoded secrets, and a value on the line after its key.
+    # key=value / key: value, quoted keys too: masks the value up to whitespace, quote, comma or
+    # semicolon. Prose such as "token: the count" loses its next word; limits: install-common.md 11.
     (re.compile(
         r"(?<![A-Za-z0-9])((?:api[_-]?key|apikey|token|secret|passwd|password|pwd|access[_-]?key"
         r"|client[_-]?secret)(?:[_-][A-Za-z0-9]{1,20}){0,3}[\"']?[ \t]*[=:][ \t]*[\"']?)[^\s\"',;]+",
         re.IGNORECASE), r"\g<1>" + REDACTED),
-    # Windows profile: the name may contain spaces / non-ASCII; stops at a separator or quote.
+    # Windows profile: the name may contain spaces or non-ASCII; stops at a separator or quote, so
+    # prose with neither after it loses up to 64 more characters.
     (re.compile(r"\b[A-Za-z]:[\\/]+Users[\\/]+[^\\/\"'<>|\r\n]{1,64}", re.IGNORECASE), REDACTED),
     (re.compile(r"(?<![\w.])/(?:Users|home)/[^/\\\s\"'<>|]+"), REDACTED),
 )
@@ -110,10 +82,8 @@ def _path_key(path) -> str:
 
 
 def override_allowed(path, default: Path | None = None) -> bool:
-    """True if `<default>/data-dir.txt` has a line naming `path` (resolved, case-folded).
-
-    Lines: one absolute path each; blank lines, `#` comments and surrounding double quotes are
-    ignored. A missing, unreadable or linked allow file allows nothing (fail closed)."""
+    """True if `<default>/data-dir.txt` names `path` (resolved, case-folded). A missing,
+    unreadable or linked allow file allows nothing."""
     allow = Path(default if default is not None else default_data_dir()) / ALLOW_FILE
     try:
         if is_reparse_point(allow):
@@ -135,13 +105,8 @@ def override_allowed(path, default: Path | None = None) -> bool:
 
 
 def resolve_data_dir() -> tuple[Path, str | None]:
-    """(data dir, why AGENT_STACK_DATA was ignored or None).
-
-    The override counts only if it is absolute, not inside the current working directory, and
-    listed in `~/.claude/agent-stack/data-dir.txt`. A project's `.claude/settings.json` `env` block
-    reaches the hooks, so without the allow file a repository could move the logs away from the
-    user's exclude list and off switch; the allow file lives in the user's own folder.
-    """
+    """(data dir, why AGENT_STACK_DATA was ignored or None). A project's `env` block reaches the
+    hooks, so the override must also be listed in the user's own data-dir.txt."""
     default = default_data_dir()
     override = os.environ.get(ENV_DATA)
     if not override:
@@ -185,10 +150,8 @@ def is_reparse_point(path) -> bool:
 
 
 def _components(path: Path, stop: Path) -> list[Path]:
-    """`path` and its ancestors up to and including `stop` if `path` is under it, else path + parent.
-
-    No realpath here: resolving would follow the very junctions this is meant to detect.
-    """
+    """`path` and its ancestors up to `stop` if it is under it, else path + parent.
+    No realpath: resolving would follow the very junctions this is meant to detect."""
     cur = Path(os.path.abspath(path))
     out = [cur]
     stop_n = os.path.normcase(os.path.abspath(stop)).rstrip("\\/")
@@ -312,12 +275,8 @@ def _encode(row: dict) -> bytes:
 
 
 def _open_append(path: Path) -> int:
-    """Open `path` for atomic appends and return a CRT fd.
-
-    POSIX: O_APPEND is atomic per write. Windows: the CRT emulates O_APPEND with
-    seek-to-end + WriteFile, which is NOT atomic across processes (measured: lost lines),
-    so open the handle with FILE_APPEND_DATA only; NTFS then always writes at EOF.
-    """
+    """Open `path` for atomic appends and return a CRT fd. On Windows the CRT's O_APPEND lost lines
+    across processes (measured), so the handle gets FILE_APPEND_DATA only and NTFS writes at EOF."""
     if os.name != "nt":
         return os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     import ctypes

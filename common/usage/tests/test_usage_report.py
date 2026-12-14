@@ -1,8 +1,7 @@
 """Tests for usage_report.py. Only synthetic transcripts in temp folders.
 
-Every test runs with the home folder (USERPROFILE/HOME) and the data dir (AGENT_STACK_DATA, listed in
-the fake home's data-dir.txt) pointed at a temp folder, so nothing under the real ~/.claude is read
-or written.
+The home folder and AGENT_STACK_DATA point at a temp folder, so nothing under the real ~/.claude
+is read or written.
 """
 import contextlib
 import csv
@@ -80,9 +79,8 @@ def write_jsonl(path, rows, extra_lines=()):
 
 
 def build_session(root, sid=SID, cwd=None):
-    """Main: 2 real calls (one duplicated over 2 rows), 1 synthetic, 1 bad line.
-    Agent a1: opus, tagged [wl:alpha], 1 tool. Agent a2: sonnet, untagged.
-    `cwd`, if given, is recorded on the first user row (as Claude Code does on every row)."""
+    """Main: 2 real calls (one over 2 rows), 1 synthetic, 1 bad line; agent a1 opus, [wl:alpha],
+    1 tool; a2 sonnet, untagged. A given `cwd` goes on the first user row."""
     main = [
         user_text("2026-11-20T10:00:00Z", cwd=cwd),
         asst("m1", "2026-11-20T10:00:05Z", out=50,
@@ -826,7 +824,7 @@ class TestAllProjects(Base):
         self.assertIn(OTHER_PROJ, txt)
         self.assertNotIn(PROJ, txt)
 
-    # --summary re-checks the exclude list on every run (task 5b step 2): a project excluded
+    # --summary re-checks the exclude list on every run: a project excluded
     # AFTER its rows were recorded is neither shown nor counted, failing closed like the hook.
     def test_summary_hides_project_excluded_after_recording(self):
         self.cli("--all", "--out", str(self.out))
@@ -863,7 +861,7 @@ class TestAllProjects(Base):
             self.assertNotIn(s, txt)
 
     # Claude Code deletes old transcripts: the summary then decides from the folder hashes kept
-    # in the session's state file (task P4-5v), and still fails closed without them.
+    # in the session's state file, and still fails closed without them.
     def delete_other(self):
         self.cli("--all", "--out", str(self.out))
         (self.projects / OTHER_PROJ / (SID2 + ".jsonl")).unlink()
@@ -1144,7 +1142,6 @@ class TestCompactionCount(Base):
         self.assertTrue(row.rstrip().endswith("| 3 |"), row)
 
 
-# ---------------------------------------------------------------- cost-state cross-check
 COST_SID = "44444444-2222-3333-4444-555555555555"
 T0_MS = 1795168800000  # 2026-11-20T10:00:00Z
 SONNET_CS = [30, 300, 3000, 13000, 0, 3000]  # main: 2 calls, no split -> 1h
@@ -1349,7 +1346,7 @@ class TestCostState(Base):
         self.assertIn("+5.0%", row)
         self.assertIn(ur.COST_FLAG, row)
 
-    # -- every record must cover the transcripts up to where it was written
+    # Every record must cover the transcripts up to where it was written.
     def layout(self, main_rows, agent_rows=()):
         p = self.root / (COST_SID + ".jsonl")
         write_jsonl(p, [user_text("2026-11-20T10:00:00Z", cwd=CWD)] + list(main_rows))
@@ -1597,7 +1594,7 @@ class TestSummaryBlocks(Base):
         gen = ur._ts(self.cur["generated"]).timestamp()
         os.utime(self.path, (gen + 3600, gen + 3600))
         self.assertIsNone(ur._row_stale(old))  # its transcript does not exist: status unknown
-        # and such a row cannot be re-checked against the exclude list: not shown (task 5b)
+        # and such a row cannot be re-checked against the exclude list: not shown
         self.assertNotIn("aaaaaaaa", ur.build_summary(self.out))
         # an old-formula row whose transcript is older than the row is shown, not stale
         self.add_old("cccccccc-0000-0000-0000-000000000001", "1")
@@ -1611,7 +1608,7 @@ class TestSummaryBlocks(Base):
         ur.update_index(self.out, row)
         self.assertIsNone(ur._row_stale(row))
         self.assertIsNone(ur._row_transcript(row))
-        # not followed for the exclude check either, so the row is not shown at all (task 5b)
+        # not followed for the exclude check either, so the row is not shown at all
         self.assertNotIn(SID[:8], ur.build_summary(self.out))
 
 
@@ -1620,7 +1617,7 @@ TOKENISH = "Tk4mQ9xW2pL7vN3bR8cZ5hJ6"  # synthetic token-shaped string, not a re
 
 
 class TestAuditFixes(Base):
-    """Task P4-6f: subagent folders in the exclude check, file-label privacy, masking,
+    """Subagent folders in the exclude check, file-label privacy, masking,
     no touch of an unvalidated transcript path."""
 
     def hook(self, **extra):
@@ -1645,7 +1642,7 @@ class TestAuditFixes(Base):
                              tools=[(f"q{i}{k}", "Read", {"file_path": p}) for k in range(3)]))
         write_jsonl(self.path, rows)
 
-    # finding 1: any participant's working folder excludes the whole session
+    # any participant's working folder excludes the whole session
     def test_subagent_folder_excludes_session(self):
         self.add_sub()
         self.exclude(SUB_CWD)
@@ -1671,7 +1668,7 @@ class TestAuditFixes(Base):
         self.exclude(SUB_CWD)  # excluded after the row was written
         self.assertNotIn(SID[:8], ur.build_summary(self.out))
 
-    # finding 1: labels of paths under an excluded root
+    # labels of paths under an excluded root
     def test_label_under_excluded_root_hidden(self):
         secret_dir = str(Path(OTHER_CWD) / "deal-folder")
         self.add_reads(str(Path(secret_dir) / "contract-draft.md"),
@@ -1700,7 +1697,7 @@ class TestAuditFixes(Base):
         if os.name == "nt":
             self.assertEqual(ur._file_label("\\\\?\\" + inside, roots), ur.EXCLUDED_LABEL)
 
-    # finding 4: the profile folder name never reaches a label
+    # the profile folder name never reaches a label
     def test_profile_name_never_in_label(self):
         name = self.home.name
         cases = [str(self.home / "notes.txt"), str(self.home).upper() + "\\notes.txt",
@@ -1715,7 +1712,7 @@ class TestAuditFixes(Base):
             self.assertNotIn("someone", lab)
         self.assertEqual(ur._file_label(str(self.home / "proj" / "a.py"), []), "proj/a.py")
 
-    # finding 3: subagent descriptions and file labels are masked in the report
+    # subagent descriptions and file labels are masked in the report
     def test_report_masked(self):
         self.add_reads(str(Path(CWD) / ("key-" + TOKENISH + ".txt")))
         self.add_sub(cwd=CWD, desc=f"[wl:alpha] check token {TOKENISH}")
@@ -1725,7 +1722,7 @@ class TestAuditFixes(Base):
         self.assertIn(ur.MASK, txt)
         self.assertIn("[wl:alpha]", txt)
 
-    # finding 7: an unvalidated transcript path is never touched
+    # an unvalidated transcript path is never touched
     def test_hook_does_not_touch_unvalidated_path(self):
         unc = "\\\\unc-host\\share\\proj\\" + SID + ".jsonl"
         seen = []
