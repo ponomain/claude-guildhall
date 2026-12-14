@@ -221,6 +221,24 @@ class SessionRecoverTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"AGENT_STACK_LOG": "off"}):
             self.assertEqual(self.run_find(), "")
 
+    def test_privacy_turn_is_left_out(self):
+        tagged = ("<command-args>exclude D:/work/client-a</command-args>\n"
+                  "<command-message>privacy</command-message>\n<command-name>/privacy</command-name>")
+        for name, text in {"tags": tagged, "typed": "/privacy exclude D:/work/client-a"}.items():
+            with self.subTest(name):
+                write_session(self.root, "s1", flat(WORK, user(text), bash("echo x"), edit("/work/client-a/n.md"),
+                                                    say("Excluded client-a")))
+                out = self.run_find()
+                self.assertIn("CLAUDE-DONE", out)
+                self.assertNotIn("client-a", out)
+
+    def test_edits_under_excluded_root_are_dropped(self):
+        (self.dd / "ai-log-exclude.txt").write_text(os.path.abspath("/work/client-b") + "\n", encoding="utf-8")
+        write_session(self.root, "s1", flat(WORK, edit("/work/client-b/a.py"), edit("../client-b/rel.py")))
+        out = self.run_find()
+        self.assertIn("parser.py", out)
+        self.assertNotIn("client-b", out)
+
     def test_bad_lines_are_skipped(self):
         write_session(self.root, "s1", ["{not json", "[1, 2]", {"type": "user", "message": "x"},
                                         {"type": "mystery"}] + WORK)

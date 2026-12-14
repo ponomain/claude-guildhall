@@ -50,6 +50,9 @@ _GIT_READ_RE = re.compile(
 )
 _GIT_WRITE_OPT = re.compile(r"[\s\"']--ou")  # --output=FILE and its abbreviations, quoted or not
 _TS_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z")
+# A slash command arrives as tags in any order; a typed one as plain text. Its arguments are folder paths.
+_PRIVACY_RE = re.compile(r"<command-name>\s*/?(?:[\w.-]+:)?privacy\s*</command-name>"
+                         r"|\A[\s\ufeff]*/(?:[\w.-]+:)?privacy(?:\s|$)", re.IGNORECASE)
 
 
 @dataclass
@@ -59,6 +62,7 @@ class _Turn:
     work: bool = False
     claude_text: str = ""
     last: float = 0.0  # newest user/assistant timestamp in the turn (epoch seconds)
+    hidden: bool = False  # a /privacy turn: kept only so its replies and work do not join another turn
 
 
 @dataclass
@@ -68,6 +72,7 @@ class _Work:
     when: float
     owner: bool | None
     path: str | None = None
+    base: str = ""  # session folder when the call was made: a relative path is resolved against it
 
 
 @dataclass
@@ -84,6 +89,7 @@ class _Session:
     failed: set[str] = field(default_factory=set)
     done: set[str] = field(default_factory=set)
     cwds: set[str] = field(default_factory=set)
+    cwd: str = ""
 
     def owns(self, state: bool | None) -> bool:
         return bool(self.first if state is None else state)
@@ -150,6 +156,8 @@ def _parse(path: Path, sid: str, stack: str, project: str) -> _Session:
             for key in ("cwd", "relocatedCwd"):
                 if isinstance(entry.get(key), str):
                     s.cwds.add(entry[key])
+            if isinstance(entry.get("cwd"), str):
+                s.cwd = entry["cwd"]
             msg = entry.get("message")
             if entry.get("type") not in ("user", "assistant") or not isinstance(msg, dict):
                 continue
@@ -159,7 +167,7 @@ def _parse(path: Path, sid: str, stack: str, project: str) -> _Session:
             if entry.get("type") == "user":
                 text = _is_user_turn(entry, msg)
                 if text is not None:
-                    s.turns.append(_Turn(user_text=text, owner=s.active))
+                    s.turns.append(_Turn(user_text=text, owner=s.active, hidden=bool(_PRIVACY_RE.search(text))))
                 for b in msg.get("content") if isinstance(msg.get("content"), list) else []:
                     if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in s.saves:
                         (s.failed if b.get("is_error") is True else s.done).add(b["tool_use_id"])
@@ -199,7 +207,8 @@ def _read_assistant(s: _Session, content, stack: str, project: str) -> None:
         if turn is not None and _is_work(name, tool_input):
             turn.work = True
             path = tool_input.get("file_path") if name in ("Edit", "Write") else None
-            s.work.append(_Work(s.seq, len(s.turns) - 1, s.last, s.active, path if isinstance(path, str) else None))
+            s.work.append(_Work(s.seq, len(s.turns) - 1, s.last, s.active,
+                                path if isinstance(path, str) else None, s.cwd))
 
 
 def _unsaved_turns(s: _Session, since: float | None) -> list[tuple[_Turn, list[str]]]:
@@ -207,11 +216,12 @@ def _unsaved_turns(s: _Session, since: float | None) -> list[tuple[_Turn, list[s
     than `since` follows it. A turn with no work counts if it ends with this project active."""
     good = [s.saves[i] for i in s.saves if i in s.done and i not in s.failed]
     save_seq, save_turn = max(good) if good else (-1, -1)
-    work = [w for w in s.work if w.seq > save_seq and s.owns(w.owner) and (since is None or w.when > since)]
+    work = [w for w in s.work if w.seq > save_seq and s.owns(w.owner) and (since is None or w.when > since)
+            and not s.turns[w.turn].hidden]
     out = []
     for i, t in enumerate(s.turns):
         mine = [w for w in work if w.turn == i]
-        if i < save_turn or (i == save_turn and not mine) or (since is not None and t.last <= since):
+        if t.hidden or i < save_turn or (i == save_turn and not mine) or (since is not None and t.last <= since):
             continue
         if mine or (not t.work and s.owns(t.owner)):
             out.append((t, list(dict.fromkeys(w.path for w in mine if w.path))))
@@ -280,6 +290,15 @@ def _candidates(projects_root: Path, since: float | None, current_sid: str) -> l
     return out
 
 
+def _hides(dd: Path, w: _Work) -> bool:
+    """True when the edited file lies under an excluded root, or a relative path has no folder to resolve it."""
+    try:
+        full = os.path.join(w.base, w.path) if w.base else w.path
+        return not os.path.isabs(full) or common.is_excluded(dd, full)
+    except ValueError:
+        return True
+
+
 def find_unsaved(dd: Path, stack: str, project: str, current_sid: str, projects_root: Path) -> str:
     """Redacted extract of earlier forgotten sessions of `stack`/`project`, or "" if there are none."""
     import state_tool  # lazy: state_tool imports this module only for `unsaved`
@@ -298,6 +317,9 @@ def find_unsaved(dd: Path, stack: str, project: str, current_sid: str, projects_
             continue
         if not s.belongs or any(common.is_excluded(dd, c) for c in s.cwds):
             continue
+        for w in s.work:
+            if w.path and _hides(dd, w):
+                w.path = None
         turns = _unsaved_turns(s, since)
         if turns:
             found.append((s, turns))
