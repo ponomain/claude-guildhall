@@ -570,6 +570,9 @@ def execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale,
         out("Not installed (conflicts kept): " + ", ".join(skipped))
     out(f"Optional: paste {REPO / 'common' / 'CLAUDE.snippet.md'} into your CLAUDE.md yourself; "
         "the installer never edits CLAUDE.md.")
+    if parts & {"jvm", "local-ai", "llm-app"}:
+        out(f"Optional, with the superpowers plugin: paste the \"Work with superpowers\" block from "
+            f"{REPO / 'common' / 'CLAUDE.optional.md'} the same way.")
     return EXIT_OK
 
 
@@ -622,7 +625,7 @@ def uninstall_flow(args, claude, settings_path, current, manifest, input_fn, out
         "reports, retro, usage). Delete that folder yourself if you no longer want them; it cannot be undone.")
     if saved:
         out(f"settings.json backup: {saved}")
-    out("If you pasted the CLAUDE.snippet.md block into a CLAUDE.md, remove it by hand.")
+    out("If you pasted a block from CLAUDE.snippet.md or CLAUDE.optional.md into a CLAUDE.md, remove it by hand.")
     out("Restart every open Claude Code session now: a session started before the uninstall may still run "
         "the removed hooks, and a github_guard entry with onFailure: block then blocks every command. If "
         "commands are blocked anyway, see docs/install-common.md, Rollback (edit settings.json by hand).")

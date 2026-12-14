@@ -14,6 +14,7 @@ Install form: `/plugin install <name>@claude-plugins-official`.
 | pyright-lsp | Python type checking and code intelligence (Pyright) | Declares only `pyright-langserver --stdio`. See the LSP note below. |
 | plugin-dev | Skills for building Claude Code plugins: agents, commands, hooks, MCP integrations | Only if you build plugins. Skip otherwise. |
 | agent-sdk-dev | Development kit for the Claude Agent SDK | Only if you build Agent SDK apps. Skip otherwise. |
+| superpowers | Skills that set the process for implementation work | Optional; nothing shipped requires it. When present, it sets the process and the stack's agents still do the work. Id: `superpowers@claude-plugins-official`. |
 
 LSP note: the plugin does not ship the language server. Install the server program separately and put it on `PATH`, or the plugin does nothing.
 

@@ -25,3 +25,12 @@ For documents people read; the last item also covers code comments, docstrings, 
 - Before handing over: cut what loses no information, but keep what gets written or deleted, what is irreversible and where protection fails (in a README, one line with a link). Check commands, paths and names against the code.
 - A code change updates the docs in the same change: replace the old sentence, do not append a caveat.
 - If the `humanize-writing` skill is available, apply it when writing or reviewing these documents; it governs wording, and these rules win on conflict. A subagent without the Skill tool reads its `SKILL.md` at the path given in its brief. If it is not available, say so. Also write code comments, docstrings, Javadoc and KDoc with it if it is installed: any comment rule you follow decides what stays, the skill governs wording; a subagent without the Skill tool finds its `SKILL.md` with Glob `**/humanize-writing/**/SKILL.md` under `~/.claude/plugins`. If it is not installed, write comments without it and do not mention it. It is an optional third-party Claude Code plugin: `humanize-writing@traction` from the marketplace `Traction-AI-Labs/skills`.
+
+## Work with superpowers (optional block)
+
+Applies only when `superpowers:` skills are listed in the session.
+
+- Start substantial implementation work from `superpowers:using-superpowers`. The skills set the process; the agents still write and review the code.
+- By default the matching agent executes a plan, with the plan as its brief. This needs no git.
+- An agent without the Skill tool gets the process requirements in its brief.
+- If you use the announce-before-launch rule, it also covers launches a skill asks for.
