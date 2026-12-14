@@ -48,6 +48,7 @@ An owner exists only if its file is in `~/.claude/agents/`. If it is missing, pu
   - Every run has an explicit `recursion_limit` and the project's own spend limit (`llm-evals-tracing` skill).
 - Eval sets: never change an approved expected answer, threshold or case to make a run pass. Propose new or changed expectations as unapproved entries and name them in the report.
 - Async: no blocking I/O inside `async` code; await every coroutine; close clients and adapters with `async with` / `with`.
+- Code comments and docstrings: only what the code cannot say (why, units, a non-obvious contract, a trap), in one or two lines. No restating the code, no change history, no section banners. A project's own documented conventions (e.g. required docstrings) override this rule.
 - Do not invent library APIs or versions. If unsure whether a function exists in the installed version, check it (`<runner> python -c "import ...; help(...)"`) or mark `[VERIFY]`.
 
 ## Tests (for your own changes)
