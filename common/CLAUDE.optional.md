@@ -11,7 +11,7 @@ Applies whenever you ask the user to approve or decide something, in chat or an 
 
 ## Documentation rules (optional block)
 
-For documents people read. Not for CLAUDE.md, SKILL.md, HANDOFF.md, agent definitions, plans, specs or WORKLOG.md.
+For documents people read; the last item also covers code comments, docstrings, Javadoc and KDoc. Not for CLAUDE.md, SKILL.md, HANDOFF.md, agent definitions, plans, specs or WORKLOG.md.
 
 - Write for a reader with one task: what to do first, then explanations.
 - State each fact once; elsewhere, link to it. Do not retell code or the obvious. Users do not read code, so user docs are still needed.
@@ -24,4 +24,4 @@ For documents people read. Not for CLAUDE.md, SKILL.md, HANDOFF.md, agent defini
 - Commands and examples run as written; explain any placeholder.
 - Before handing over: cut what loses no information, but keep what gets written or deleted, what is irreversible and where protection fails (in a README, one line with a link). Check commands, paths and names against the code.
 - A code change updates the docs in the same change: replace the old sentence, do not append a caveat.
-- If the `humanize-writing` skill is available, apply it when writing or reviewing these documents; it governs wording, and these rules win on conflict. A subagent without the Skill tool reads its `SKILL.md` at the path given in its brief. If it is not available, say so. It is an optional third-party Claude Code plugin: `humanize-writing@traction` from the marketplace `Traction-AI-Labs/skills`.
+- If the `humanize-writing` skill is available, apply it when writing or reviewing these documents; it governs wording, and these rules win on conflict. A subagent without the Skill tool reads its `SKILL.md` at the path given in its brief. If it is not available, say so. Also write code comments, docstrings, Javadoc and KDoc with it if it is installed: any comment rule you follow decides what stays, the skill governs wording; a subagent without the Skill tool finds its `SKILL.md` with Glob `**/humanize-writing/**/SKILL.md` under `~/.claude/plugins`. If it is not installed, write comments without it and do not mention it. It is an optional third-party Claude Code plugin: `humanize-writing@traction` from the marketplace `Traction-AI-Labs/skills`.

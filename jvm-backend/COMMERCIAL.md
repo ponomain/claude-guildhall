@@ -43,3 +43,4 @@ Applies in every mode.
 Applies in every mode.
 
 - Code comments and docstrings (Javadoc, KDoc): only what the code cannot say (why, units, a non-obvious contract, a trap), in one or two lines. No restating the code, no change history, no section banners. A project's or assignment's own documented conventions (e.g. required docstrings) override this rule.
+- Write comments, docstrings, Javadoc and KDoc with the `humanize-writing` skill if it is installed: the rule above decides what stays, the skill governs wording. A subagent without the Skill tool reads its `SKILL.md` (find it with Glob `**/humanize-writing/**/SKILL.md` under `~/.claude/plugins`). If it is not installed, write without it.
