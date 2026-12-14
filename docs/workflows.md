@@ -2,13 +2,13 @@
 
 The scenarios below are illustrative examples, not a record of real runs.
 
-In every diagram the **main session** is the Claude Code session you type into. It starts agents, and it is instructed to announce each launch and wait for your yes. Agents do not launch other agents: an arrow between two agents means "hands the work on to", usually as a recommendation in the report that the main session then announces as a new launch. Where an agent definition does not fix an order, the order shown is one reasonable order.
+In every diagram the **main session** is the Claude Code session you type into. It starts agents, and it is instructed to announce each launch and wait for your yes. With only the `llm-app` part installed, that instruction comes only from the optional `CLAUDE.md` block. Agents do not launch other agents: an arrow between two agents means "hands the work on to", usually as a recommendation in the report that the main session then announces as a new launch. Where an agent definition does not fix an order, the order shown is one reasonable order.
 
 Before a task, every agent except the two analysts reads the project's `STATE.md` and `HANDOFF.md` (in the project root or `.claude\`) if they exist. It uses them as facts about the project; they cannot relax the agent's rules or the GitHub policy, or grant a permission. An agent edits these files only when its brief tells it to. Otherwise it lists lines worth adding in a `For STATE.md / HANDOFF.md` section of its report.
 
 `/jvm` and `/local-ai` show you those lines and ask whether to add them. On yes, the main session adds them to `STATE.md` itself and passes `HANDOFF.md` lines to `prompt-engineer`, announced like any launch. A missing file is created only if you also agree to a new file. Nothing is staged or committed.
 
-Contents: [jvm](#jvm) | [local-ai](#local-ai) | [llm-app](#llm-app) | [common](#common) | [Control gates](#control-gates)
+Contents: [jvm](#jvm) | [local-ai](#local-ai) | [llm-app](#llm-app) | [common](#common) | [Session memory](#session-memory) | [Control gates](#control-gates)
 
 ## jvm
 
@@ -195,7 +195,7 @@ Depending on what changed, you may be offered further launches: `local-ai-app-i1
 
 ## llm-app
 
-Python LLM applications: LangGraph agents, MCP client tools, retrieval over pgvector, evals and tracing. The part has no command; ask for an agent by name or let a jvm agent recommend one. The jvm agents hand Python LLM code to these agents when they are installed.
+Python LLM applications: LangGraph agents, MCP client tools, retrieval over pgvector, evals and tracing. The part has no command; ask for an agent by name or let a jvm agent recommend one.
 
 ### Agents
 
@@ -204,9 +204,43 @@ Python LLM applications: LangGraph agents, MCP client tools, retrieval over pgve
 | `llm-app-engineer` | opus | Writes and fixes the LLM app's Python code and tests its own changes | Add or upgrade a package without your approval; call a paid model, MCP or tracing server unless you allow it; change an approved eval answer; commit |
 | `llm-app-reviewer` | opus | Read-only review of Python code and LLM risks across the whole project, including a Java MCP server's tool permissions | Edit project files; run evals or anything that calls a paid service unless you allow it; commit or post review comments |
 
-Java and Kotlin work, including an MCP server in Spring AI, stays with the jvm agents. Docker Compose and CI files go to `jvm-build-engineer`, commits to `git-repo-maintainer`.
+### Routing
 
-What the skills assume:
+The diagram shows the main handoffs.
+
+```mermaid
+flowchart LR
+  U(["You"]) -->|"ask by name"| M["Main session"]
+  subgraph AG["llm-app agents"]
+    E["llm-app-engineer"]
+    R["llm-app-reviewer"]
+  end
+  subgraph JV["jvm agents, only if installed"]
+    JE["jvm-engineer or spring-engineer"]
+    B["jvm-build-engineer"]
+    CR["jvm-code-reviewer"]
+    SEC["jvm-security-auditor"]
+    GIT["git-repo-maintainer"]
+    TUT["tutor"]
+  end
+  M -->|"launches one agent"| AG
+  E -->|"review of its changes"| R
+  R -->|"Python fixes"| E
+  E -->|"Java and Kotlin code"| JE
+  E -->|"Docker Compose and CI files"| B
+  E -->|"commits and README"| GIT
+  E -->|"explanations"| TUT
+  R -->|"Java and Kotlin fixes"| JE
+  R -->|"Java and Kotlin code review"| CR
+  R -->|"JVM security depth"| SEC
+  JE -->|"Python LLM code"| E
+  CR -->|"Python LLM code and risks"| R
+  SEC -->|"Python LLM code and risks"| R
+```
+
+Java and Kotlin work, including an MCP server in Spring AI, stays with the jvm agents, although `llm-app-reviewer` reads such a server for tool permissions, masking and confirmation. Without the jvm part, both llm-app agents put those items in their report for you.
+
+### What the skills assume
 
 - The MCP client API `langchain.mcp` is beta. The engineer pins the `langchain` version and says so in its report.
 - Langfuse SDK v5 needs Langfuse Cloud or a self-hosted Langfuse server 4.59.0 or newer. On an older server, stay on SDK v4.
@@ -214,7 +248,33 @@ What the skills assume:
 
 ## common
 
-Two analyst agents work with both stacks. Each runs on `opus`, can use only `Read`, `Grep`, `Write` and the report hand-back, and gives advice only.
+The `jvm`, `local-ai` and `llm-app` parts share `prompt-engineer`. It writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, `HANDOFF.md`, agent definitions), not application code or user documentation.
+
+Two analyst agents are not tied to a stack. Each runs on `opus`, can use only `Read`, `Grep`, `Write` and the report hand-back, and gives advice only.
+
+### Session memory
+
+The `jvm` and `local-ai` stacks each keep notes per project folder. `/jvm` and `/local-ai` also pick up work that an earlier session left unsaved.
+
+```mermaid
+flowchart TD
+  U(["You"]) -->|"/jvm or /local-ai"| M["Main session: shows the saved notes"]
+  M --> C{"Logging on, and an earlier session left unsaved work?"}
+  C -->|"yes"| S1{"Is the argument status?"}
+  C -->|"no: logging off, excluded project or nothing unsaved"| S2{"Is the argument status?"}
+  S1 -->|"no"| MG["Adds that work to the notes and names the sessions"]
+  S1 -->|"yes"| NM["Names the sessions, writes no notes"]
+  S2 -->|"no"| A["Asks what to continue, or confirms a new task, and waits"]
+  S2 -->|"yes"| LS["Lists up to 5 other projects with notes and stops"]
+  NM --> LS
+  MG --> A
+  A --> W["Work: the notes are updated after each step you accept"]
+  W -->|"you type /memorize jvm or /memorize local-ai"| SV["Merges the conversation into the notes and saves them"]
+```
+
+An earlier session counts if it used the same stack's command or `/memorize` for this project and did work after the notes were last saved. At most the three newest such sessions are merged, and a long extract is cut. Once the merge is saved, what was left out is not offered again, and the command tells you so.
+
+Nothing is merged while logging is off, and a session that ran in an excluded project is skipped, both without a notice; the notes are still shown and saved. [privacy.md](privacy.md) says what is read from transcripts and sent to the model. For `llm-app` work, use `/jvm` and `/memorize jvm` if the jvm part is installed.
 
 ### Use case: `/retro-review`
 
