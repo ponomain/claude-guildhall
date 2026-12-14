@@ -17,7 +17,6 @@ Skills (no Skill tool: Read ~/.claude/skills/<name>/SKILL.md when installed; if 
 | Java/Kotlin code, MCP servers in Spring AI | `jvm-engineer`, `spring-engineer` |
 | Docker Compose services, CI workflows | `jvm-build-engineer` |
 | Commits, commit plans, README, `.gitignore` | `git-repo-maintainer` |
-| Explanations and walkthroughs without a written solution | `tutor` |
 
 An owner exists only if its file is in `~/.claude/agents/`. If it is missing, put the item in the report for the user instead of doing it yourself, except review: say a review is still needed. Never review your own changes as if independently.
 

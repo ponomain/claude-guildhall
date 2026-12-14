@@ -215,30 +215,15 @@ flowchart LR
     E["llm-app-engineer"]
     R["llm-app-reviewer"]
   end
-  subgraph JV["jvm agents, only if installed"]
-    JE["jvm-engineer or spring-engineer"]
-    B["jvm-build-engineer"]
-    CR["jvm-code-reviewer"]
-    SEC["jvm-security-auditor"]
-    GIT["git-repo-maintainer"]
-    TUT["tutor"]
-  end
+  JV["jvm part, if installed"]
   M -->|"launches one agent"| AG
   E -->|"review of its changes"| R
   R -->|"Python fixes"| E
-  E -->|"Java and Kotlin code"| JE
-  E -->|"Docker Compose and CI files"| B
-  E -->|"commits and README"| GIT
-  E -->|"explanations"| TUT
-  R -->|"Java and Kotlin fixes"| JE
-  R -->|"Java and Kotlin code review"| CR
-  R -->|"JVM security depth"| SEC
-  JE -->|"Python LLM code"| E
-  CR -->|"Python LLM code and risks"| R
-  SEC -->|"Python LLM code and risks"| R
+  AG -->|"work that is not Python"| JV
+  JV -->|"Python LLM code"| AG
 ```
 
-Java and Kotlin work, including an MCP server in Spring AI, stays with the jvm agents, although `llm-app-reviewer` reads such a server for tool permissions, masking and confirmation. Without the jvm part, both llm-app agents put those items in their report for you.
+With the jvm part installed, the jvm agents take Java and Kotlin work, including an MCP server in Spring AI, as well as Docker Compose and CI files and commits and README. `llm-app-reviewer` still reads such a server for tool permissions, masking and confirmation. Without the jvm part, the llm-app agents put these items in their report for you.
 
 ### What the skills assume
 
