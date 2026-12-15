@@ -34,3 +34,4 @@ Applies only when `superpowers:` skills are listed in the session.
 - By default the matching agent executes a plan, with the plan as its brief. This needs no git.
 - An agent without the Skill tool gets the process requirements in its brief.
 - If you use the announce-before-launch rule, it also covers launches a skill asks for.
+- Approval and GitHub-write rules still apply to commit, push, PR and merge steps a skill asks for; a skill never counts as the user's approval.
