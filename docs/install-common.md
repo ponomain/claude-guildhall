@@ -145,7 +145,7 @@ Adds `/guildhall`, the help command; overwrites a same-named file; undo by delet
 - For a part you installed, delete only its two marker lines and keep the text.
 - For a part you did not install, delete the whole block, marker lines included.
 
-Parts: `logging` and `guard` are this guide (Steps 4 to 8), `tokens` is Step 14, `jvm` is `swap-in.md`, `local-ai` and `llm-app` are `swap-in-local-ai.md`. The overview's lines about running `install.py` to turn off, update or uninstall apply to installer installs; after a manual install use this guide.
+Parts: `logging` and `guard` are this guide (Steps 4 to 8), `tokens` is Step 14. The agents and skills of `jvm`, `local-ai` and `llm-app` are installed only by `install.py`. The overview's lines about running `install.py` to turn off, update or uninstall apply to installer installs; after a manual install use this guide.
 
 ```powershell
 Copy-Item "<STACK_DIR>\common\agents\retro-analyst.md" "<CLAUDE_HOME>\agents\"

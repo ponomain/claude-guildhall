@@ -14,7 +14,7 @@ Reply in the user's language with the overview below. Run no tools and launch no
 - `/jvm [status | <new task>]`: resume Java/Kotlin backend work; shows saved notes and asks what to continue. It also reads this machine's Claude Code transcripts and adds work from earlier sessions that ended without `/memorize jvm` to the notes (not when logging is off).
 - `/memorize jvm`: save the `/jvm` notes before `/clear` or a new session.
 - Agents: 11 (`jvm-*`, `tutor`, `git-repo-maintainer`) and 8 skills; Android and Kotlin Multiplatform are out of scope.
-- Records: `/jvm` saved notes per project. Agents propose lines for the project's `STATE.md`/`HANDOFF.md`; `/jvm` adds them only after your yes and creates either file only if you agree. Setup doc: `docs\swap-in.md`.
+- Records: `/jvm` saved notes per project. Agents propose lines for the project's `STATE.md`/`HANDOFF.md`; `/jvm` adds them only after your yes and creates either file only if you agree.
 
 <!-- /part -->
 <!-- part:local-ai -->
@@ -22,7 +22,7 @@ Reply in the user's language with the overview below. Run no tools and launch no
 - `/local-ai [status | <new task>]`: resume work on a local-model app; shows saved notes and asks what to continue. It also reads this machine's Claude Code transcripts and adds work from earlier sessions that ended without `/memorize local-ai` to the notes (not when logging is off).
 - `/memorize local-ai`: save the `/local-ai` notes before `/clear` or a new session.
 - Agents: 9 (`local-ai-app-*`) and 15 skills for apps that run a model on your own GPU or CPU.
-- Records: `/local-ai` saved notes per project. Agents propose lines for the project's `STATE.md`/`HANDOFF.md`; `/local-ai` adds them only after your yes and creates either file only if you agree. Setup doc: `docs\swap-in-local-ai.md`.
+- Records: `/local-ai` saved notes per project. Agents propose lines for the project's `STATE.md`/`HANDOFF.md`; `/local-ai` adds them only after your yes and creates either file only if you agree.
 
 <!-- /part -->
 <!-- part:llm-app -->

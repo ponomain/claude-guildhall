@@ -64,6 +64,8 @@ Details and all privacy commands: [docs/privacy.md](docs/privacy.md).
 - If the guard crashes or times out, file edits still go through.
 - If its script file goes missing, shell commands and file edits are all blocked until you edit `settings.json` by hand ([Rollback](docs/install-common.md#12-rollback)).
 - The check of subagent explanations does not verify that they are true.
+- A global hook of your own that logs prompts into any repository with a marker line can write them into a client repository: the stack never creates that marker in commercial mode but cannot turn off your hooks, so check the `hooks` section of `settings.json` before working on client code.
+- Agents stop and ask more often than the guard requires: `local-ai-app-repo-maintainer` needs your approval for each commit separately, and every GitHub write (push, PR and issue actions, releases, workflow files, repository settings) needs your approval for that action.
 
 ## Update or uninstall
 
@@ -78,7 +80,6 @@ Answering no to an installed part removes it. Uninstall keeps your logs, reports
 ## More
 
 - Installer details, manual install of hooks and commands: [docs/install-common.md](docs/install-common.md)
-- Manual install of agents and skills, which overwrites same-named files (back up first): [JVM](docs/swap-in.md), [local-AI and LLM apps](docs/swap-in-local-ai.md)
 - Optional plugins and external skills: [docs/plugins.md](docs/plugins.md)
 - Tests and what has been verified: [docs/development.md](docs/development.md). The tests and checkers do not show that the agents give good results.
 
