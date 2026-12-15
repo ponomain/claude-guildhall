@@ -57,7 +57,8 @@ upgrading a package follows the calling agent's approval rules.
   own cap.
 - To end gracefully instead of raising, add a `RemainingSteps` field
   (`langgraph.managed.is_last_step`) and route to a fallback node when it
-  gets low.
+  gets low. `remaining_steps` is the limit minus steps already taken: set the
+  fallback threshold against steps left (e.g. `<= 2`), not steps taken.
 - It counts steps, not tokens or money. A spend limit is the application's
   own code: see the `llm-evals-tracing` skill.
 
@@ -103,6 +104,11 @@ upgrading a package follows the calling agent's approval rules.
   `artifact["structured_content"]` (`None` when the tool returned none);
   `content` is a list of blocks, not a string: flatten it before masking or
   parsing. Sync calls are `[VERIFY]`: prove them with a test.
+- Bare `mcp` package v2.x, no adapters: server class `MCPServer` (was
+  `FastMCP`); raise `ToolError` so the model sees the failure text, other
+  exceptions reach it only as "Error executing tool". A `BaseModel`,
+  `TypedDict` or `dict[str, ...]` return becomes a structured object; a scalar
+  or list is wrapped in `{"result": ...}`. Read `structured_content`, `is_error`.
 - Old API, only in existing code: `MultiServerMCPClient({...})`,
   `await client.get_tools()`. Propose the migration instead of extending it.
 
@@ -118,6 +124,10 @@ upgrading a package follows the calling agent's approval rules.
   from the request, or one the user picked). Accepting any id read during
   the run lets data returned by a tool steer the write, leaving only the
   human as a check.
+- Bind read tools the same way: otherwise an injection inside one record can
+  make the model fetch another record and show it to the user.
+- Mask the whole serialized tool result before it reaches the model or a
+  trace, not named fields only: personal data also sits in free-text fields.
 
 ## Human confirmation (interrupt)
 

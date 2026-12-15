@@ -71,6 +71,8 @@ rules.
   is started only when the user or brief allows it, with the spend limit
   below active. `GenericFakeChatModel` reports usage only when the scripted
   message carries `usage_metadata`: set it in spend-limit tests.
+- Evals on a scripted fake model check the harness (wiring, limits,
+  masking), not answer quality.
 
 ## Langfuse experiments
 
@@ -137,6 +139,9 @@ rules.
 - The OpenTelemetry GenAI semantic conventions (`gen_ai.*` attributes) have
   status Development: names can change. Set them in one module, and do not
   build tests or alerts on exact attribute names without saying so.
+- Offline, with no Langfuse or OTLP server: write spans to a local file, e.g.
+  `ConsoleSpanExporter(out=file)` from `opentelemetry.sdk.trace.export`.
+  Mask values before they become attributes.
 
 ## Spend limit
 
@@ -168,6 +173,10 @@ per-call maximum, not zero (counting it as zero, the budget never ran out in
 a trial). Pass that maximum to the model as its token cap (`max_tokens` or
 the provider's equivalent); otherwise the worst-case estimate is not
 enforced.
+
+`max_tokens` limits only the answer. Before each model call, count and trim
+history and tool results to a `max_input_tokens` setting in code, and compute
+the worst-case cost from both limits; a setting nothing enforces caps nothing.
 
 ## Checklist (copy into the report)
 
