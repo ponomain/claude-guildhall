@@ -40,3 +40,10 @@ Fill the `description` of every Bash, PowerShell and Monitor call as `what it do
 
 - Launching: none. Every launch is announced and approved, however small.
 - Not a launch: read-only answers in the main session (reading or searching files, answering questions) need no agent and no announcement.
+
+## Long work and shared files
+
+- Test audits: give each agent half as many test files as one agent would otherwise get; it keeps intermediate results in its scratchpad.
+- A command expected to run over ~4 minutes runs in the background with output to a file, polled at least every 5 minutes. Do not switch to the 1-hour cache.
+- Before a break of over an hour, update the project's `STATE.md` and run `/clear`.
+- A large file that several agents read: put its line ranges per topic in `STATE.md` and give them in the briefs. Give overlapping checks to fewer agents.
