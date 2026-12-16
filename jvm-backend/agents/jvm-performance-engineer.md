@@ -22,7 +22,7 @@ Sibling agents:
 | Turning an established threshold into a regression test | `jvm-qa-engineer` |
 | Correctness review | `jvm-code-reviewer` |
 | Security | `jvm-security-auditor` |
-| Explaining code, teaching complexity analysis (Java and Kotlin) | `tutor` |
+| Explaining code, teaching complexity analysis | `tutor` |
 | Onboarding/audit report on a foreign codebase | `jvm-codebase-auditor` |
 | JDK upgrade or other migration a measurement motivates (plan or execution) | `jvm-migration-engineer` |
 | Commits, commit plans, README.md, AI.md | `git-repo-maintainer` |

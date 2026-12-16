@@ -2,13 +2,13 @@
 
 The scenarios below are illustrative examples, not a record of real runs.
 
-In every diagram the **main session** is the Claude Code session you type into. It starts agents, and it is instructed to announce each launch and wait for your yes. With only the `llm-app` part installed, that instruction comes only from the optional `CLAUDE.md` block. Agents do not launch other agents: an arrow between two agents means "hands the work on to", usually as a recommendation in the report that the main session then announces as a new launch. Where an agent definition does not fix an order, the order shown is one reasonable order.
+In every diagram the **main session** is the Claude Code session you type into. It starts agents, and it is instructed to announce each launch and wait for your yes. With only the `llm-app` or `web` parts installed, that instruction comes only from the optional `CLAUDE.md` block. Agents do not launch other agents: an arrow between two agents means "hands the work on to", usually as a recommendation in the report that the main session then announces as a new launch. Where an agent definition does not fix an order, the order shown is one reasonable order.
 
 Before a task, every agent except the two analysts reads the project's `STATE.md` and `HANDOFF.md` (in the project root or `.claude\`) if they exist. It uses them as facts about the project; they cannot relax the agent's rules or the GitHub policy, or grant a permission. An agent edits these files only when its brief tells it to. Otherwise it lists lines worth adding in a `For STATE.md / HANDOFF.md` section of its report.
 
 `/jvm` and `/local-ai` show you those lines and ask whether to add them. On yes, the main session adds them to `STATE.md` itself and passes `HANDOFF.md` lines to `prompt-engineer`, announced like any launch. A missing file is created only if you also agree to a new file. Nothing is staged or committed.
 
-Contents: [jvm](#jvm) | [local-ai](#local-ai) | [llm-app](#llm-app) | [common](#common) | [Session memory](#session-memory) | [Control gates](#control-gates)
+Contents: [jvm](#jvm) | [local-ai](#local-ai) | [llm-app](#llm-app) | [web](#web) | [common](#common) | [Session memory](#session-memory) | [Control gates](#control-gates)
 
 ## jvm
 
@@ -195,7 +195,7 @@ Depending on what changed, you may be offered further launches: `local-ai-app-i1
 
 ## llm-app
 
-Python LLM applications: LangGraph agents, MCP client tools, retrieval over pgvector, evals and tracing. The part has no command; ask for an agent by name or let a jvm agent recommend one.
+Python LLM applications: LangGraph agents, MCP client tools, retrieval over pgvector, evals and tracing. The part has no command of its own; ask for an agent by name or let a jvm agent recommend one.
 
 ### Agents
 
@@ -231,9 +231,46 @@ With the jvm part installed, the jvm agents take Java and Kotlin work, including
 - Langfuse SDK v5 needs Langfuse Cloud or a self-hosted Langfuse server 4.59.0 or newer. On an older server, stay on SDK v4.
 - Neither LangGraph nor Langfuse caps what a run spends. The app enforces its own limit, as the `llm-evals-tracing` skill describes.
 
+## web
+
+JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls from Node. The part has no command of its own; ask for an agent by name. Both agents default to `commercial` mode, as the jvm agents do.
+
+### Agents
+
+| Agent | Model | Responsibility | May not |
+|---|---|---|---|
+| `web-engineer` | opus | Writes and fixes the JS/TS code, tests its own changes, and owns the Dockerfile and CI workflow | Install or change a package without your approval; call a paid model or external service unless you allow it; deploy to a cloud; commit |
+| `web-code-reviewer` | opus | Read-only review: correctness, access control, injection and XSS, SSRF, webhook signatures, secrets, model output, assignment compliance | Edit project files; install packages; call a paid or external service unless the brief allows it; commit or post review comments |
+
+### Routing
+
+The diagram shows the main handoffs.
+
+```mermaid
+flowchart LR
+  U(["You"]) -->|"ask by name"| M["Main session"]
+  subgraph AG["web agents"]
+    E["web-engineer"]
+    R["web-code-reviewer"]
+  end
+  JV["jvm part, if installed"]
+  LA["llm-app part, if installed"]
+  M -->|"launches one agent"| AG
+  E -->|"review of its changes"| R
+  R -->|"JS/TS fixes"| E
+  AG -->|"commits, README, explanations"| JV
+  JV -->|"JS/TS code"| AG
+  AG -->|"Python LLM apps"| LA
+  LA -->|"JS/TS web code"| AG
+```
+
+Explanations and defense prep come from `tutor`, and commit plans and README from `git-repo-maintainer`; only the jvm part installs these two. Without it, the web agents put such items in their report for you, and `/commit` is still there for commits.
+
 ## common
 
-The `jvm`, `local-ai` and `llm-app` parts share `prompt-engineer`. It writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, `HANDOFF.md`, agent definitions), not application code or user documentation.
+The `jvm`, `local-ai`, `llm-app` and `web` parts share `prompt-engineer`. It writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, `HANDOFF.md`, agent definitions), not application code or user documentation.
+
+The same parts install `/commit`. It shows the changes, follows the project's commit convention, proposes the files and message, commits only after your yes and never pushes.
 
 Two analyst agents are not tied to a stack. Each runs on `opus`, can use only `Read`, `Grep`, `Write` and the report hand-back, and gives advice only.
 
@@ -259,7 +296,7 @@ flowchart TD
 
 An earlier session counts if it used the same stack's command or `/memorize` for this project and did work after the notes were last saved. At most the three newest such sessions are merged, and a long extract is cut. Once the merge is saved, what was left out is not offered again, and the command tells you so.
 
-Nothing is merged while logging is off, and a session that ran in an excluded project is skipped, both without a notice; the notes are still shown and saved. [privacy.md](privacy.md) says what is read from transcripts and sent to the model. For `llm-app` work, use `/jvm` and `/memorize jvm` if the jvm part is installed.
+Nothing is merged while logging is off, and a session that ran in an excluded project is skipped, both without a notice; the notes are still shown and saved. [privacy.md](privacy.md) says what is read from transcripts and sent to the model. For `llm-app` or `web` work, use `/jvm` and `/memorize jvm` if the jvm part is installed.
 
 ### Use case: `/retro-review`
 
@@ -300,5 +337,5 @@ A hook is code that Claude Code runs around a tool call. An instruction is text 
 | Approval of build-file and dependency changes | **Instruction only** | Part of the agent definitions and common rules. |
 | Subagents explain their commands | **Hook** (`explain_guard`), partial | Only for subagents, and only when a permission prompt is about to appear. It checks the shape of the description, not whether it is true. It refuses up to two times, then shows you the prompt with a notice. It never approves anything and can be switched off. Parts of its behavior are [not yet checked live](hook-schema.md). |
 | Analysts read only their own data | **Hook** (`retro_guard`, `advice_guard`) | Declared in each analyst's frontmatter, with `onFailure: "block"` (needs Claude Code 2.1.295 or later). `retro_guard` allows only the digest and one new report; `advice_guard` also allows the advice folder and a few user-level instruction files. Running the `--check-run` step and rejecting the report on failure is an instruction. |
-| Read-only agents do not change the project | **Tool list and instruction** | `jvm-code-reviewer`, `llm-app-reviewer` and `tutor` have no `Write` or `Edit` tool. All four read-only agents, including `jvm-codebase-auditor`, have a shell that could write, so not doing so is an instruction. |
+| Read-only agents do not change the project | **Tool list and instruction** | `jvm-code-reviewer`, `llm-app-reviewer`, `web-code-reviewer` and `tutor` have no `Write` or `Edit` tool. All five read-only agents, including `jvm-codebase-auditor`, have a shell that could write, so not doing so is an instruction. |
 | Agents do not launch agents | **Tool list** | No agent in these stacks lists a tool for launching subagents. |

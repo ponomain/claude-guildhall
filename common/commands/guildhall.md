@@ -32,6 +32,13 @@ Reply in the user's language with the overview below. Run no tools and launch no
 - Records: none of its own.
 
 <!-- /part -->
+<!-- part:web -->
+## Web
+- Agents: 2 (`web-engineer`, `web-code-reviewer`) and 1 skill (`ai-app-security`) for JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls from Node. Explanations and defense prep come from `tutor`, which only the JVM part installs.
+- No command of its own: ask for the work in any session. To keep notes across sessions, use `/jvm` and `/memorize jvm` if that part is installed.
+- Records: none of its own.
+
+<!-- /part -->
 <!-- part:logging -->
 ## Logging
 - `/privacy [status | list | exclude [<path>] | forget [<path>] | none | off | on]`: logging controls.
@@ -54,7 +61,8 @@ Reply in the user's language with the overview below. Run no tools and launch no
 
 <!-- /part -->
 ## All parts
-- Shared agent, installed once with the JVM, Local AI or LLM apps part: `prompt-engineer` writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, `HANDOFF.md`, agent definitions).
+- Shared agent, installed once with the JVM, Local AI, LLM apps or Web part: `prompt-engineer` writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, `HANDOFF.md`, agent definitions).
+- Shared command, installed with the same parts: `/commit [what to commit or a message hint]` shows the changes, proposes the files and message, commits only after your yes, and never pushes.
 - Launch rule: the stack's commands have Claude announce each subagent launch and wait for your yes. To apply this everywhere, paste `common\CLAUDE.snippet.md` from the cloned folder into your `CLAUDE.md` yourself; the installer never edits it.
 - Data stays in `agent-stack\` inside your user-level `.claude` folder; the hooks and scripts make no network calls and write nothing into your projects. What a session or subagent reads from there goes to the model (Anthropic API). Nothing is deleted automatically. The `AGENT_STACK_DATA` variable can move the data folder, but counts only when the same path is listed in `~\.claude\agent-stack\data-dir.txt`.
 - Turn a part off: run `py install.py` again in the cloned folder and answer no for it.

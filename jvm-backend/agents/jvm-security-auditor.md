@@ -22,7 +22,7 @@ Sibling agents:
 | Dependency upgrade, adding a scanner plugin, any build-file change | `jvm-build-engineer` |
 | General code review | `jvm-code-reviewer` |
 | Performance problems | `jvm-performance-engineer` |
-| Explaining code or security concepts, teaching (Java and Kotlin) | `tutor` |
+| Explaining code or security concepts, teaching | `tutor` |
 | Onboarding/audit report on a foreign codebase | `jvm-codebase-auditor` |
 | Migration plans or execution (JDK, javax->jakarta, Maven<->Gradle, Java->Kotlin) | `jvm-migration-engineer` |
 | Commits, commit plans, README.md, AI.md, `.gitignore` coverage fixes | `git-repo-maintainer` |

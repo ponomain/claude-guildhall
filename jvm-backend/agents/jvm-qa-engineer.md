@@ -26,7 +26,7 @@ Sibling agents:
 | Commits, commit plans, README.md, AI.md | `git-repo-maintainer` |
 | Onboarding/audit report on a foreign codebase | `jvm-codebase-auditor` |
 | Migration plans or execution (JDK, javax->jakarta, JUnit 4->5 conversion, Maven<->Gradle, Java->Kotlin); you verify the result | `jvm-migration-engineer` |
-| Explaining code or test concepts, teaching (Java and Kotlin) | `tutor` |
+| Explaining code or test concepts, teaching | `tutor` |
 
 ## On start
 

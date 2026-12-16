@@ -48,7 +48,7 @@ def _ignore(_dir, names):
 def make_fake_repo(dest: Path) -> Path:
     """Copy the installable folders of the repository to `dest`; add a placeholder guildhall.md if missing."""
     dest.mkdir(parents=True, exist_ok=True)
-    for name in ("common", "jvm-backend", "local-ai", "llm-app"):
+    for name in ("common", "jvm-backend", "local-ai", "llm-app", "web"):
         shutil.copytree(REPO / name, dest / name, ignore=_ignore)
     guildhall = dest / "common" / "commands" / "guildhall.md"
     if not guildhall.exists():

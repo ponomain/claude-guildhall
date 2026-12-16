@@ -17,7 +17,7 @@ Placeholders: `<CLAUDE_HOME>` = your user-level `.claude` folder (`$env:USERPROF
 
 What it does with your choice and your files:
 
-- `/guildhall` is installed with every selection. `jvm`, `local-ai` and `llm-app` add no hooks, and `tokens` adds `logging`.
+- `/guildhall` is installed with every selection. `jvm`, `local-ai`, `llm-app` and `web` add no hooks, and `tokens` adds `logging`.
 - On a later run your previous choice is the default. Answering no to an installed part removes its hooks and files, except files you edited.
 - A same-named file that the installer did not write, or that you edited after install, is kept unless you choose to replace it. A replaced file is first copied to `agent-stack\backup\`.
 - `--dry-run` asks which parts, shows the plan and changes nothing.
@@ -145,7 +145,7 @@ Adds `/guildhall`, the help command; overwrites a same-named file; undo by delet
 - For a part you installed, delete only its two marker lines and keep the text.
 - For a part you did not install, delete the whole block, marker lines included.
 
-Parts: `logging` and `guard` are this guide (Steps 4 to 8), `tokens` is Step 14. The agents and skills of `jvm`, `local-ai` and `llm-app` are installed only by `install.py`. The overview's lines about running `install.py` to turn off, update or uninstall apply to installer installs; after a manual install use this guide.
+Parts: `logging` and `guard` are this guide (Steps 4 to 8), `tokens` is Step 14. The agents and skills of `jvm`, `local-ai`, `llm-app` and `web`, and the `/commit` command they share, are installed only by `install.py`. The overview's lines about running `install.py` to turn off, update or uninstall apply to installer installs; after a manual install use this guide.
 
 ```powershell
 Copy-Item "<STACK_DIR>\common\agents\retro-analyst.md" "<CLAUDE_HOME>\agents\"

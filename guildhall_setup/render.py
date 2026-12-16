@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 TOKENS = ("<PY>", "<HOOKS_DIR>", "<DELEGATION>")
-KNOWN_PARTS = ("jvm", "local-ai", "llm-app", "logging", "guard", "tokens")
+KNOWN_PARTS = ("jvm", "local-ai", "llm-app", "web", "logging", "guard", "tokens")
 
 # `%` is refused too: cmd.exe expands %NAME% inside double quotes.
 _UNSAFE = set("'\"`$%")

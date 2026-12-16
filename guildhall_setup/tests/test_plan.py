@@ -55,10 +55,12 @@ class PartsTests(unittest.TestCase):
                 self.assertIn("agent-stack/hooks/state_tool.py", dests, "the script /memorize calls")
                 self.assertIn("agent-stack/hooks/session_recover.py", dests, "state_tool.py unsaved imports it")
                 self.assertIn("agents/prompt-engineer.md", dests)
+                self.assertIn("commands/commit.md", dests)
         for selected in ({"logging"}, {"guard"}, {"tokens"}):
             with self.subTest(selected=selected):
                 dests = {f.dest for f in parts.files_for(REPO, selected)}
                 self.assertNotIn("commands/memorize.md", dests)
+                self.assertNotIn("commands/commit.md", dests)
                 self.assertNotIn("agents/prompt-engineer.md", dests)
                 self.assertEqual("guard" not in selected, "agent-stack/hooks/session_recover.py" in dests)
 
@@ -78,7 +80,16 @@ class PartsTests(unittest.TestCase):
         self.assertEqual({"rag-pgvector", "langgraph-agent", "llm-evals-tracing", "ai-app-security"}, skills)
         self.assertEqual({"agents/llm-app-engineer.md", "agents/llm-app-reviewer.md", "agents/prompt-engineer.md"},
                          {d for d in dests if d.startswith("agents/")})
-        self.assertEqual({"commands/guildhall.md"}, {d for d in dests if not d.startswith(("skills/", "agents/"))})
+        self.assertEqual({"commands/guildhall.md", "commands/commit.md"},
+                         {d for d in dests if not d.startswith(("skills/", "agents/"))})
+
+    def test_web_installs_its_agents_and_shared_security_skill_only(self):
+        dests = {f.dest for f in parts.files_for(REPO, {"web"})}
+        self.assertEqual({"ai-app-security"}, {d.split("/")[1] for d in dests if d.startswith("skills/")})
+        self.assertEqual({"agents/web-engineer.md", "agents/web-code-reviewer.md", "agents/prompt-engineer.md"},
+                         {d for d in dests if d.startswith("agents/")})
+        self.assertEqual({"commands/guildhall.md", "commands/commit.md"},
+                         {d for d in dests if not d.startswith(("skills/", "agents/"))})
 
     def test_every_source_file_exists_in_repo(self):
         specs = parts.files_for(REPO, set(parts.PART_NAMES))
@@ -88,7 +99,7 @@ class PartsTests(unittest.TestCase):
         dests = [s.dest for s in specs]
         self.assertEqual(len(dests), len(set(dests)), "no destination twice")
         self.assertIn("commands/guildhall.md", dests)
-        self.assertEqual(11 + 9 + 2 + 3, sum(1 for d in dests if d.startswith("agents/")))
+        self.assertEqual(11 + 9 + 2 + 2 + 3, sum(1 for d in dests if d.startswith("agents/")))
         self.assertEqual(8 + 15 + 3, len({d.split("/")[1] for d in dests if d.startswith("skills/")}))
         for spec in specs:
             self.assertNotIn("tests", Path(spec.dest).parts)

@@ -15,6 +15,7 @@ Skills (no Skill tool: Read ~/.claude/skills/<name>/SKILL.md when installed; if 
 |---|---|
 | Findings-only review, a second look at your changes, LLM security review | `llm-app-reviewer` |
 | Java/Kotlin code, MCP servers in Spring AI | `jvm-engineer`, `spring-engineer` |
+| JavaScript/TypeScript web code (Node.js server, browser frontend) | `web-engineer`; its review: `web-code-reviewer` |
 | Docker Compose services, CI workflows | `jvm-build-engineer` |
 | Commits, commit plans, README, `.gitignore` | `git-repo-maintainer` |
 

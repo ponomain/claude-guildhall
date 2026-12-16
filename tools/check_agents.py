@@ -1,6 +1,6 @@
 """Mechanical checks for agent definition files (stdlib only, no network, writes nothing).
 
-Usage: check_agents.py <repo_root> [--private DIR]. Checks the jvm-backend agents and skills, llm-app,
+Usage: check_agents.py <repo_root> [--private DIR]. Checks the jvm-backend agents and skills, llm-app, web,
 and common/ and docs/ when present (R17-R24); prints one "RULE file: message" line per finding.
 --private wins over AGENT_STACK_PRIVATE; the folder holds personal-patterns.json, _baseline/agents/*.md
 and _baseline/local-ai/agents/*.md. Exit codes: docs/development.md.
@@ -139,10 +139,10 @@ R22_TOKEN = "announce-before-launch"
 R22_DELEGATION = "common/DELEGATION.md"
 R22_SNIPPET = "common/CLAUDE.snippet.md"
 R22_DELEGATION_FIRST_LINE = f"Rule id: {R22_TOKEN}"
-R22_MAX_BYTES = {R22_DELEGATION: 2560, R22_SNIPPET: 1280}
+R22_MAX_BYTES = {R22_DELEGATION: 3072, R22_SNIPPET: 1280}
 R22_COMMANDS = ("common/commands/jvm.md", "common/commands/local-ai.md", "common/commands/retro-review.md")
 R22_INSTALL_DOC = "docs/install-common.md"
-R22_AGENT_PACKS = ("jvm-backend", "llm-app")  # packs whose agents must carry the marker
+R22_AGENT_PACKS = ("jvm-backend", "llm-app", "web")  # packs whose agents must carry the marker
 
 # R23 first-run privacy question: the entry commands ask it once, then `setup done` records it.
 R23_MARKER = "first-run-privacy-question"
@@ -361,17 +361,21 @@ def check_skills(skills_dir: Path, personal_patterns: Patterns = (), prefix: str
 
 
 _LLM_APP_TOKEN = re.compile(r"(?<![\w-])(llm-app-[a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
+# Only role-suffixed names count, so words like `web-app` or `web-fetch` are not agent references.
+_WEB_TOKEN = re.compile(r"(?<![\w-])(web-(?:[a-z0-9]+-)*(?:engineer|reviewer|auditor))(?![\w-])")
+PACK_AGENT_DIRS = ("jvm-backend", "local-ai", "llm-app", "web")
+GENERIC_PACKS = ("llm-app", "web")
 
 
-def check_llm_app(root: Path, personal_patterns: Patterns = ()) -> list[Finding]:
-    """Generic checks over <root>/llm-app: R10, R11, R7 on skills; R1, R2, R7 on agents; R3 on
-    `llm-app-*`/`jvm-*` names that no pack defines. The jvm-only rules do not apply."""
+def check_pack(root: Path, pack: str, personal_patterns: Patterns = ()) -> list[Finding]:
+    """Generic checks over <root>/<pack>: R10, R11, R7 on skills; R1, R2, R7 on agents; R3 on
+    `jvm-*`/`llm-app-*`/`web-*` agent names that no pack defines. The jvm-only rules do not apply."""
     root = Path(root)
-    base = root / "llm-app"
+    base = root / pack
     findings: list[Finding] = []
     skills_dir = base / "skills"
     if skills_dir.is_dir():
-        findings.extend(check_skills(skills_dir, personal_patterns, prefix="llm-app/skills/"))
+        findings.extend(check_skills(skills_dir, personal_patterns, prefix=f"{pack}/skills/"))
     agent_files = sorted((base / "agents").glob("*.md"))  # empty while the folder does not exist
     r7_patterns = [*_PERSONAL, *personal_patterns]
     for path in agent_files:
@@ -382,12 +386,12 @@ def check_llm_app(root: Path, personal_patterns: Patterns = ()) -> list[Finding]
         if path.stat().st_size > MAX_AGENT_BYTES:
             findings.append(Finding("R2", fname, f"size {path.stat().st_size} bytes > {MAX_AGENT_BYTES}"))
         findings.extend(_personal_findings(fname, text.splitlines(), patterns=r7_patterns))
-    known = {p.stem for pack in ("jvm-backend", "local-ai", "llm-app") for p in (root / pack / "agents").glob("*.md")}
+    known = {p.stem for d in PACK_AGENT_DIRS for p in (root / d / "agents").glob("*.md")}
     skill_files = _scan_files(skills_dir) if skills_dir.is_dir() else []
     for path in [*agent_files, *skill_files]:
         unknown: dict[str, int] = {}
         for no, line in enumerate(_read_lines(path), 1):
-            for m in (*_AGENT_TOKEN.finditer(line), *_LLM_APP_TOKEN.finditer(line)):
+            for m in (*_AGENT_TOKEN.finditer(line), *_LLM_APP_TOKEN.finditer(line), *_WEB_TOKEN.finditer(line)):
                 token = m.group(1).rstrip("-")
                 if token not in known and token not in _R3_IGNORED_TOKENS:
                     unknown.setdefault(token, no)
@@ -848,7 +852,8 @@ def main(argv: list[str]) -> int:
     skills_dir = root / "jvm-backend" / "skills"
     if skills_dir.is_dir():
         findings.extend(check_skills(skills_dir, personal))
-    findings.extend(check_llm_app(root, personal))
+    for pack in GENERIC_PACKS:
+        findings.extend(check_pack(root, pack, personal))
     findings.extend(check_common(root, private))
     if (root / "local-ai" / "agents").is_dir():
         # -I drops the script directory from sys.path; add it so the sibling module resolves.

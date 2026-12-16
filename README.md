@@ -23,18 +23,19 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 |---|---|---|
 | `jvm` | 11 agents and 8 skills for Java and Kotlin backend work (not Android or Multiplatform), `/jvm`, `/memorize` | you choose |
 | `local-ai` | 9 agents and 15 skills for apps that run a model on your own GPU or CPU, `/local-ai`, `/memorize` | you choose |
-| `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai`; no commands or hooks | no |
+| `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai` and `web`; no hooks | no |
+| `web` | 2 agents and 1 skill (`ai-app-security`) for JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls; no hooks | no |
 | `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review` | yes |
 | `guard` | checks on GitHub writes and destructive commands; subagents must explain their commands | yes |
 | `tokens` | token report per session, `/token-review`; adds `logging` | no |
 
-`jvm`, `local-ai` and `llm-app` also install one shared agent, `prompt-engineer`, which writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, agent definitions).
+`jvm`, `local-ai`, `llm-app` and `web` also install `/commit` and one shared agent, `prompt-engineer`, which writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, agent definitions).
 
 ## Start
 
 1. Restart Claude Code.
 2. Run `/guildhall` to see your commands and how to turn things off.
-3. Run `/jvm` or `/local-ai` inside a project; before `/clear` or a new session, `/memorize` saves where you stopped. The `llm-app` agents have no command: ask for one by name.
+3. Run `/jvm` or `/local-ai` inside a project; before `/clear` or a new session, `/memorize` saves where you stopped. The `llm-app` and `web` agents have no command of their own: ask for one by name.
 
 The stack's commands name each subagent before launching it and wait for your yes ([launch rules](common/DELEGATION.md)). How the agents work together: [docs/workflows.md](docs/workflows.md).
 
@@ -43,6 +44,7 @@ The stack's commands name each subagent before launching it and wait for your ye
 - Files are added to your user-level `.claude` folder, so the agents and skills appear in every Claude Code session.
 - `logging`, `guard` and `tokens` add hooks to `settings.json`, after backing it up. `CLAUDE.md` is never edited.
 - In a project, `/jvm` and `/local-ai` add agents' proposed lines to `STATE.md` or `HANDOFF.md` only after your yes, and create a missing one only if you also agree to a new file ([details](docs/workflows.md)). They commit nothing.
+- `/commit` shows your changes and proposes the files and message. It commits only after your yes and never pushes.
 - A same-named file of yours is kept unless you choose to replace it; then your copy goes to `agent-stack\backup\`.
 - With `guard`, Claude Code asks you for permission more often.
 

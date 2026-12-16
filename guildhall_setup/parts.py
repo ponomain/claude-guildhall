@@ -1,4 +1,4 @@
-"""The six installable parts and the files each one installs (see docs/install-common.md).
+"""The seven installable parts and the files each one installs (see docs/install-common.md).
 
 Tests, `__pycache__` and README files are never installed. Destinations are POSIX paths relative to
 `.claude`; files under `common/commands` and `common/agents` are rendered (tokens and part blocks),
@@ -9,12 +9,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-PART_NAMES = ("jvm", "local-ai", "llm-app", "logging", "guard", "tokens")
+PART_NAMES = ("jvm", "local-ai", "llm-app", "web", "logging", "guard", "tokens")
 REQUIRES = {"tokens": {"logging"}}
 # Default answer per part: True = yes, False = no, None = no default (the user must answer).
-DEFAULTS = {"jvm": None, "local-ai": None, "llm-app": False, "logging": True, "guard": True, "tokens": False}
-# Skill folders of other packs that `llm-app` installs too (reused, not copied into llm-app/).
-LLM_APP_SHARED_SKILLS = (("local-ai", "ai-app-security"),)
+DEFAULTS = {"jvm": None, "local-ai": None, "llm-app": False, "web": False, "logging": True, "guard": True,
+            "tokens": False}
+# Skill folders of other packs that `llm-app` and `web` install too (reused, not copied into their folders).
+AI_APP_SHARED_SKILLS = (("local-ai", "ai-app-security"),)
+# Parts whose agents and instructions the prompt-engineer agent and /commit serve.
+AGENT_PARTS = {"jvm", "local-ai", "llm-app", "web"}
 # Parts whose agents rely on a frontmatter hook barrier (retro-analyst, token-analyst).
 ANALYST_PARTS = {"logging", "tokens"}
 # Parts that add hooks to settings.json (same values as settings.SCRIPT_PARTS).
@@ -89,12 +92,15 @@ def files_for(repo: Path, parts: set[str]) -> list[FileSpec]:
         specs += [_common(repo, "commands", "local-ai.md"), _delegation(repo)] + _hooks(repo, _SUPPORT)
     if "llm-app" in parts:
         specs += _agents(repo, "llm-app") + _skills(repo, "llm-app")
-        for pack, skill in LLM_APP_SHARED_SKILLS:
+    if "web" in parts:
+        specs += _agents(repo, "web")
+    if parts & {"llm-app", "web"}:
+        for pack, skill in AI_APP_SHARED_SKILLS:
             specs += _skills(repo, pack, skill)
     if parts & {"jvm", "local-ai"}:
         specs.append(_common(repo, "commands", "memorize.md"))
-    if parts & {"jvm", "local-ai", "llm-app"}:
-        specs.append(_common(repo, "agents", "prompt-engineer.md"))
+    if parts & AGENT_PARTS:
+        specs += [_common(repo, "agents", "prompt-engineer.md"), _common(repo, "commands", "commit.md")]
     if "logging" in parts:
         specs += _hooks(repo, _LOGGING_HOOKS) + [_delegation(repo)]
         specs += [_common(repo, "commands", "privacy.md"), _common(repo, "commands", "retro-review.md"),
