@@ -127,7 +127,7 @@ Applications that run model inference on your own GPU or CPU. All agents follow 
 
 ### Routing
 
-`/local-ai` names the first five areas for routing: tech lead, QA, performance, security and localization. You reach the others by asking for them or through another agent's recommendation. The diagram shows the main handoffs.
+`/local-ai` routes to all ten agents and names the area each one covers. It also offers an agent on sight when a change shows a known risk pattern, such as unsafe model loading or a blocking call on the GUI thread. The diagram shows the main handoffs.
 
 ```mermaid
 flowchart LR
