@@ -1544,6 +1544,52 @@ class TestIndexUpgradeCostColumns(Base):
         self.assertEqual((old["cost_state_eff"], old["diff_pct"]), ("", ""))
 
 
+SID3 = "33333333-2222-3333-4444-555555555555"
+
+
+class TestSkills(Base):
+    def skill_session(self):
+        skill_md = {"file_path": str(self.home / ".claude" / "skills" / "humanize-writing" / "SKILL.md")}
+        tools = [("k1", "Skill", {"skill": "humanize-writing:humanize-writing"}),
+                 ("k2", "Read", skill_md), ("k3", "Read", {"file_path": CWD + "/src/a.py"})]
+        write_jsonl(self.root / (SID3 + ".jsonl"), [
+            user_text("2026-11-21T10:00:00Z", cwd=CWD),
+            asst("m1", "2026-11-21T10:00:05Z", tools=tools),
+            asst("m1", "2026-11-21T10:00:06Z", tools=tools[:2]),  # same tool_use ids: counted once
+            asst("m2", "2026-11-21T10:01:00Z", tools=[("k4", "Read", skill_md)]),
+            asst("m3", "2026-11-21T10:02:00Z", tools=[("k5", "Skill", {"skill": "bad name|x"})])])
+        return self.root / (SID3 + ".jsonl")
+
+    def test_skill_use_in_index(self):
+        ur.write_session_report(self.skill_session(), self.out)
+        ur.write_session_report(self.path, self.out)
+        rows = {r["session_id"]: r["skills"] for r in read_index(self.out)[1]}
+        self.assertEqual(rows[SID3], "humanize-writing=0/2;humanize-writing:humanize-writing=1/0")
+        self.assertEqual(rows[SID], ur.NO_SKILLS)
+
+    def test_skills_mode_skips_rows_without_column(self):
+        old_sid = "bbbbbbbb-0000-0000-0000-000000000000"
+        fields = [f for f in ur.CSV_FIELDS if f != "skills"]
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=fields, restval="", lineterminator="\r\n")
+        w.writeheader()
+        w.writerow({"session_id": old_sid, "project": PROJ, "eff_formula": "2"})
+        (self.out / "index.csv").write_bytes(buf.getvalue().encode("utf-8-sig"))
+        shutil.copy(self.path, self.root / (old_sid + ".jsonl"))
+        ur.write_session_report(self.skill_session(), self.out)
+        before = (self.out / "index.csv").read_bytes()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ur.main(["--skills", "--out", str(self.out)])
+        txt = out.getvalue()
+        self.assertEqual(rc, 0)
+        self.assertIn("Sessions with data: 1; without data: 1", txt)
+        self.assertIn("| humanize-writing | 0 | 2 | 1 |", txt)
+        self.assertNotIn(str(self.tmp), txt)
+        self.assertEqual((self.out / "index.csv").read_bytes(), before)
+        self.assertFalse((self.out / "summary.md").exists())
+
+
 class TestSummaryBlocks(Base):
     def setUp(self):
         super().setUp()

@@ -1,6 +1,7 @@
 """Per-session token usage report for Claude Code sessions of every project.
 
-Modes: <session-id>, --all, --summary, and --hook (JSON on stdin, prints nothing, exits 0).
+Modes: <session-id>, --all, --summary, --skills, and --hook (JSON on stdin, prints nothing,
+exits 0).
 Reads <home>/.claude/projects/<project-folder>/<session>.jsonl and writes to <DATA_DIR>/usage/.
 What it reads and stores, and how the exclude list and OFF switch apply: docs/install-common.md 14.8.
 """
@@ -70,7 +71,9 @@ CSV_FIELDS = ["session_id", "start", "end", "duration_min", "main_model", "agent
               "input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens",
               "eff_tokens", "main_eff_share", "max_context", "compactions",
               "by_agent_type", "by_tag", "report", "generated", "parent_session", "parent_calls",
-              "eff_formula", "project", "cost_state_eff", "diff_pct"]
+              "eff_formula", "project", "cost_state_eff", "diff_pct", "skills"]
+SKILL_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,80}$")  # skill names kept; anything else is dropped
+NO_SKILLS = "-"  # `skills` value of a row recorded with no skill use; empty means not recorded
 NO_PROJECT = "(not recorded)"  # summary label for index rows written before the project column
 MAX_CWDS = 64  # distinct working folders collected per transcript for the exclude check
 
@@ -491,6 +494,8 @@ class Participant:
     raw_calls: dict = field(default_factory=dict)  # mid -> (vals, model, ts, split)
     raw_tools: list = field(default_factory=list)  # (tool_use_id, name, mid, read_label)
     raw_results: list = field(default_factory=list)  # (tool_use_id, size)
+    raw_skills: list = field(default_factory=list)  # (mid, skill, 0 = Skill call / 1 = SKILL.md read)
+    skills: Counter = field(default_factory=Counter)  # (skill, 0 or 1) -> count
     derived: list = field(default_factory=list)  # (session id, via) from derived-from records
     parent_calls: int = 0  # calls already counted in a parent session
     parent_eff: float = 0.0
@@ -638,9 +643,16 @@ def scan_file(path: Path, part: Participant) -> Participant:
                         seen_tools.add(tid)
                         name = c.get("name") if isinstance(c.get("name"), str) else "?"
                         lab = None
+                        inp = c.get("input") if isinstance(c.get("input"), dict) else {}
                         if name == "Read":
-                            inp = c.get("input") if isinstance(c.get("input"), dict) else {}
                             lab = _file_label(inp.get("file_path"), roots, o.get("cwd"))
+                            sk = lab[:-9] if lab and lab.endswith("/SKILL.md") else None
+                            if sk and SKILL_RE.match(sk):  # drops [user]/[excluded] folders
+                                part.raw_skills.append((mid, sk, 1))
+                        elif name == "Skill":
+                            sk = inp.get("skill")
+                            if isinstance(sk, str) and SKILL_RE.match(sk):
+                                part.raw_skills.append((mid, sk, 0))
                         part.raw_tools.append((tid, name, mid, lab))
             u = m.get("usage")
             if not isinstance(u, dict):
@@ -699,6 +711,7 @@ def aggregate(part: Participant, exclude=frozenset()) -> Participant:
         part.tools[name] += 1
         if lab:
             part.reads.append(lab)
+    part.skills = Counter((sk, kind) for mid, sk, kind in part.raw_skills if mid not in exclude)
     for tid, size in part.raw_results:
         if tid in names:
             part.results.append((names[tid], size))
@@ -1287,6 +1300,28 @@ def _join_map(d: dict) -> str:
                     for k, v in sorted(d.items(), key=lambda kv: -kv[1]) if round(v) > 0)
 
 
+def _join_skills(c: Counter) -> str:
+    """`skills` column: name=<Skill calls>/<SKILL.md reads>;... (names pass SKILL_RE)."""
+    d = defaultdict(lambda: [0, 0])
+    for (sk, kind), n in c.items():
+        d[sk][kind] += n
+    return ";".join(f"{k}={a}/{b}" for k, (a, b) in
+                    sorted(d.items(), key=lambda kv: (-sum(kv[1]), kv[0]))) or NO_SKILLS
+
+
+def _parse_skills(s) -> dict | None:
+    """{skill: (calls, reads)} from a `skills` value; None for a row recorded without the column."""
+    if not s:
+        return None
+    d = {}
+    for part in s.split(";"):
+        k, _, v = part.rpartition("=")
+        a, _, b = v.partition("/")
+        if SKILL_RE.match(k) and a.isdigit() and b.isdigit():
+            d[k] = (int(a), int(b))
+    return d
+
+
 def _read_index_full(out: Path) -> tuple[list, list]:
     """(header, rows). An index written before a column existed loads with that column absent."""
     p = Path(out) / "index.csv"
@@ -1384,6 +1419,7 @@ def _write_session_report_locked(path: Path, out: Path, s: Session, keys=None) -
         "project": Path(path).parent.name,  # folder name only, never a path
         "cost_state_eff": round(cs_eff) if cs_eff is not None else "",
         "diff_pct": f"{round(diff, 1) + 0.0:.1f}" if diff is not None else "",
+        "skills": _join_skills(sum((p.skills for p in s.participants), Counter())),
     })
     return rp
 
@@ -1541,6 +1577,31 @@ def build_summary(out: Path, project: str | None = None) -> str:
                      f"{_row_sid(r, stale)} | {_md(r.get('eff_formula') or 'none')} | "
                      f"{_n(_num(r.get('eff_tokens')))} |")
     return "\n".join(L) + "\n"
+
+
+def build_skills(out: Path, project: str | None = None) -> str:
+    """Skill use summed over index.csv rows that pass `_row_check`, as build_summary filters them."""
+    out = Path(out)
+    rows = [r for r in _read_index(out) if project is None or (r.get("project") or "") == project]
+    rows = [r for r in rows if _row_check(r, out) == ROW_SHOW]
+    tot = defaultdict(lambda: [0, 0, 0])
+    missing = 0
+    for r in rows:
+        d = _parse_skills(r.get("skills"))
+        if d is None:
+            missing += 1
+            continue
+        for k, (a, b) in d.items():
+            tot[k][0] += a
+            tot[k][1] += b
+            tot[k][2] += 1
+    L = ["# Skill use", "",
+         f"- Sessions with data: {len(rows) - missing}; without data: {missing} (recorded before "
+         "the skills column; usage_report.py --all fills them while their transcripts still exist).",
+         "", "| Skill | Skill calls | SKILL.md reads | Sessions |", "|---|---:|---:|---:|"]
+    for k, (a, b, n) in sorted(tot.items(), key=lambda kv: (-kv[1][0] - kv[1][1], kv[0])):
+        L.append(f"| {_md(k)} | {a} | {b} | {n} |")
+    return mask("\n".join(L)) + "\n"
 
 
 OLD_BLOCK_TITLE = "## Rows of an old formula (not in the totals above)"
@@ -1884,6 +1945,7 @@ def main(argv=None) -> int:
     ap.add_argument("session", nargs="?")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--summary", action="store_true")
+    ap.add_argument("--skills", action="store_true", help="skill use over index.csv (stdout only)")
     ap.add_argument("--root", default=None,
                     help="transcript folder of one project (default: all projects)")
     ap.add_argument("--out", default=None, help="output folder (default: <DATA_DIR>/usage)")
@@ -1905,11 +1967,14 @@ def main(argv=None) -> int:
         _atomic_write(out / "summary.md", txt)
         print(txt)
         return 0
+    if a.skills:
+        print(build_skills(out, root.name if root is not None else None))
+        return 0
     if a.all:
         print(f"Reports: {run_all(root, out)}")
         return 0
     if not a.session or not SID_RE.match(a.session):
-        ap.error("a session id, --all or --summary is required")
+        ap.error("a session id, --all, --summary or --skills is required")
     try:
         if root is not None:
             path = validate_transcript(str(root.resolve() / f"{a.session}.jsonl"), root)
