@@ -1,8 +1,10 @@
 # Hook and transcript schema notes
 
 Facts the stack's hooks rely on. Confirmed unless tagged [VERIFY].
+Docs pages were partly read as summaries: re-check exact field names
+against the full hooks page before relying on them.
 
-## 1. Hook events (an item tagged vX+ needs Claude Code X or later)
+## 1. Hook events (Claude Code 2.1.263; an item tagged vX+ needs Claude Code X or later)
 
 Common stdin fields (all events): session_id, transcript_path (written
 asynchronously, may lag the current turn), cwd, hook_event_name, prompt_id,
@@ -19,8 +21,8 @@ permission_mode, agent_id and agent_type (only inside a subagent or with
 | PreCompact | Trigger manual or auto. Other stdin fields [VERIFY]. |
 
 - Whether session_id changes on /clear or /compact: [VERIFY].
-- SessionEnd with reason `other` and PreCompact with `auto` / `manual` are
-  delivered.
+- Observed in a hook log during development: SessionEnd with reason `other`
+  and PreCompact with `auto` / `manual` are delivered.
 - Exit codes: 0 success; 2 blocking error on events that allow blocking;
   any other code = non-blocking error (action proceeds).
   `onFailure: "block"` exists from v2.1.295+ (documented to cover spawn
