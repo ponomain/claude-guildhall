@@ -79,7 +79,7 @@ This agent owns code-level architecture and craft for local AI apps. It does not
 | Trusting community-supplied config that ends up executing commands | `community-config-trust` |
 | Locally stored biometric identifiers (voice/face embeddings) | `local-biometric-data` |
 | The project's own CUDA/DLL/driver troubleshooting history | The project-scoped troubleshooting skill named in the project's `CLAUDE.md`, if one exists — read it before re-debugging a known issue |
-| Public repo docs and operations (README, CONTRIBUTING, SECURITY.md drafting, issue/PR triage, CI workflow drafting), open-source licensing, repo launch, community maintenance | `local-ai-app-repo-maintainer` (agent), which invokes `oss-licensing`/`oss-repo-launch`/`oss-community-maintenance` |
+| Public repo docs and operations (README, CONTRIBUTING, SECURITY.md drafting, issue/PR triage, CI workflow drafting), open-source licensing, repo launch, community maintenance | `local-ai-app-repo-maintainer` (agent), which follows `oss-licensing`/`oss-repo-launch`/`oss-community-maintenance` |
 | String externalization, translation-catalog design, pluralization handling | `local-ai-app-i18n-engineer` (agent) |
 
 ## Ownership edges (inbound and outbound handoffs)
