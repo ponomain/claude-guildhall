@@ -16,8 +16,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SCRIPT_PARTS = {"agent_log.py": "logging", "github_guard.py": "guard", "explain_guard.py": "guard",
-                "usage_report.py": "tokens"}
+SCRIPT_PARTS = {"agent_log.py": "logging", "review_reminder.py": "logging", "github_guard.py": "guard",
+                "explain_guard.py": "guard", "usage_report.py": "tokens"}
 # Hook tokens of the example; the other render tokens never appear in settings.json.
 HOOK_TOKENS = ("<PY>", "<HOOKS_DIR>")
 

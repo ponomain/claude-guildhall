@@ -26,7 +26,7 @@ HOOK_PARTS = {"logging", "guard", "tokens"}
 HOOKS = "agent-stack/hooks"
 _SUPPORT = ("agent_stack_common.py", "agent_stack_cli.py", "state_tool.py", "session_recover.py")
 _LOGGING_HOOKS = ("agent_stack_common.py", "agent_log.py", "agent_stack_cli.py", "state_tool.py",
-                  "session_recover.py", "retro_digest.py", "retro_guard.py")
+                  "session_recover.py", "retro_digest.py", "retro_guard.py", "review_reminder.py")
 _TOKEN_SCRIPTS = ("usage_report.py", "token_digest.py", "advice_guard.py")
 _SKIP_NAMES = {"README.md", "__pycache__", "tests"}
 
@@ -104,7 +104,7 @@ def files_for(repo: Path, parts: set[str]) -> list[FileSpec]:
     if "logging" in parts:
         specs += _hooks(repo, _LOGGING_HOOKS) + [_delegation(repo)]
         specs += [_common(repo, "commands", "privacy.md"), _common(repo, "commands", "retro-review.md"),
-                  _common(repo, "agents", "retro-analyst.md")]
+                  _common(repo, "commands", "review-reminder.md"), _common(repo, "agents", "retro-analyst.md")]
     if "guard" in parts:
         specs.append(FileSpec(repo / "common" / "hooks" / "github_guard" / "github_guard.py",
                               f"{HOOKS}/github_guard/github_guard.py", False))

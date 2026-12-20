@@ -47,7 +47,7 @@ DESCRIPTIONS = {
     "local-ai": "10 local-AI agents, 15 skills, shared rules, /local-ai, /memorize, /commit",
     "llm-app": "2 Python LLM-app agents, 4 skills (incl. ai-app-security), /commit; no hooks",
     "web": "2 JS/TS web agents, the ai-app-security skill, /commit; no hooks",
-    "logging": "hooks that log prompts and subagent runs, /privacy, /retro-review, retro-analyst",
+    "logging": "hooks that log prompts and subagent runs, /privacy, /retro-review, /review-reminder, retro-analyst",
     "guard": "github_guard: asks before GitHub writes; explain_guard: subagents explain commands",
     "tokens": "token accounting hooks, /token-review, token-analyst (needs logging)",
 }

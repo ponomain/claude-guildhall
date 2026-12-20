@@ -83,7 +83,7 @@ permission_mode, agent_id and agent_type (only inside a subagent or with
 
 ## 3. Design consequences
 
-- Hooks print nothing and exit 0 (exception: the decision or notice of section 5).
+- Hooks print nothing and exit 0 (exceptions: the decision or notice of section 5, and the `systemMessage` of `review_reminder.py`, [install-common.md](install-common.md#4-copy-the-hooks)).
 - If the stop event gives no transcript path, derive the subagent path as
   `<dir of transcript_path>\<session_id>\subagents\agent-<agent_id>.jsonl`
   (+ `.meta.json`) [VERIFY].

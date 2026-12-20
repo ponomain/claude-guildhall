@@ -43,6 +43,7 @@ Reply in the user's language with the overview below. Run no tools and launch no
 ## Logging
 - `/privacy [status | list | exclude [<path>] | forget [<path>] | none | off | on]`: logging controls.
 - `/retro-review [Nd | YYYY-MM-DD..YYYY-MM-DD | last | all]`: the `retro-analyst` agent advises on agent instructions and your prompting habits, from the worklog and redacted prompt log.
+- `/review-reminder [on | off | status]`: switches the weekly reminder to run `/retro-review` and `/token-review` on or off, or shows its state.
 - Records, on for every project: your prompts, and a worklog row per finished subagent run (changed files, project name). `reports\`, `retro\` and `state\` keep short prompt excerpts. Secret redaction is best-effort: treat the logs as private.
 - One project off (do this before first use in client or NDA projects): `/privacy exclude` inside it, or `/privacy exclude <absolute path>`. All logging off: `/privacy off`, or the environment variable `AGENT_STACK_LOG=off`.
 - Already logged: `/privacy forget` erases that project's prompt log and worklog rows after you confirm; delete `reports\`, `retro\`, `state\` and `usage\` by hand.

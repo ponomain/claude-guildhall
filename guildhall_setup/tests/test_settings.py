@@ -61,7 +61,7 @@ class HooksFromExampleTests(unittest.TestCase):
         for e in entries:
             by_part.setdefault(e.part, []).append(e)
         self.assertEqual({"logging", "guard", "tokens"}, set(by_part))
-        self.assertEqual(2, len(by_part["logging"]))
+        self.assertEqual(3, len(by_part["logging"]))
         self.assertEqual(4, len(by_part["guard"]))
         explain = [e for e in by_part["guard"] if e.event == "PermissionRequest"]
         self.assertEqual(1, len(explain))
@@ -171,7 +171,7 @@ class MergeTests(unittest.TestCase):
         start, _, _, _ = settings.merge({}, manual)
         merged, added, already, _ = settings.merge(start, [e for e in self.entries if e.part == "logging"])
         self.assertEqual([], added)
-        self.assertEqual(2, len(already))
+        self.assertEqual(3, len(already))
         self.assertTrue(all(e.command == "D:/py/python.exe" for e in already),
                         "already-connected entries carry the command found in the file")
         self.assertEqual(start, merged)
@@ -305,15 +305,15 @@ class UpgradeTests(unittest.TestCase):
         merged, added, already, upgraded = settings.merge(both, logging)
         self.assertEqual(exec_form, merged)
         self.assertEqual([], added)
-        self.assertEqual(2, len(upgraded) + len(already))
-        self.assertEqual(2, len(upgraded), "the settings changed, so the entries count as upgraded")
+        self.assertEqual(3, len(upgraded) + len(already))
+        self.assertEqual(3, len(upgraded), "the settings changed, so the entries count as upgraded")
 
     def test_foreign_shell_hook_with_similar_name_untouched(self):
         foreign = {"hooks": {"UserPromptSubmit": [{"hooks": [
             {"type": "command", "command": '"D:/py/python.exe" -I "D:/tools/agent_log.py" prompt'}]}]}}
         merged, added, _, upgraded = settings.merge(foreign, [e for e in self.entries if e.part == "logging"])
         self.assertEqual([], upgraded)
-        self.assertEqual(2, len(added))
+        self.assertEqual(3, len(added))
         self.assertEqual(foreign["hooks"]["UserPromptSubmit"][0], merged["hooks"]["UserPromptSubmit"][0])
 
     def test_bad_shape_refused(self):
