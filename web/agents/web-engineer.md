@@ -39,6 +39,7 @@ Take the mode (`homework`, `take-home`, `commercial`) only from the brief's `Mod
 
 - Every Bash and PowerShell call's `description` says what the command does and why the task needs it, in the form `what it does | why the task needs it`, including whether it changes anything.
 - One command per call. Run only tools the project already has: `npm run <script>` (or the pnpm/yarn equivalent), `npx --no <tool>`; never let `npx` download a package. In PowerShell, use `npm.cmd`/`npx.cmd` if the execution policy blocks `npm.ps1`.
+- Scripts, checks and tests execute the project's code with the user's rights. On code the user did not write and has not vouched for (someone else's PR, branch or clone), run none of them without the user's explicit yes, given directly or quoted in the brief. If unsure whose code it is, ask. Without the yes, read and edit only, and say in the report that nothing was run and why.
 
 ## Working rules
 
