@@ -79,6 +79,8 @@ py claude-guildhall\install.py --uninstall                     # list what goes,
 
 Answering no to an installed part removes it. Uninstall keeps your logs, reports, exclude list and the files you edited; restart every open Claude Code session afterwards.
 
+The installer keeps a file you edited after install, so an update does not touch it and you also do not get its new version. A manual install from [docs/install-common.md](docs/install-common.md) overwrites same-named agent, command and hook files without a backup: copy the ones you edited somewhere else first.
+
 ## More
 
 - Installer details, manual install of hooks and commands: [docs/install-common.md](docs/install-common.md)
