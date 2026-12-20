@@ -22,7 +22,7 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 | Part | What you get | Default |
 |---|---|---|
 | `jvm` | 11 agents and 8 skills for Java and Kotlin backend work (not Android or Multiplatform), `/jvm`, `/memorize` | you choose |
-| `local-ai` | 9 agents and 15 skills for apps that run a model on your own GPU or CPU, `/local-ai`, `/memorize` | you choose |
+| `local-ai` | 10 agents and 15 skills for apps that run a model on your own GPU or CPU, `/local-ai`, `/memorize` | you choose |
 | `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai` and `web`; no hooks | no |
 | `web` | 2 agents and 1 skill (`ai-app-security`) for JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls; no hooks | no |
 | `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review` | yes |

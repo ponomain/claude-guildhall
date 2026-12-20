@@ -21,7 +21,7 @@ Reply in the user's language with the overview below. Run no tools and launch no
 ## Local AI
 - `/local-ai [status | <new task>]`: resume work on a local-model app; shows saved notes and asks what to continue. It also reads this machine's Claude Code transcripts and adds work from earlier sessions that ended without `/memorize local-ai` to the notes (not when logging is off).
 - `/memorize local-ai`: save the `/local-ai` notes before `/clear` or a new session.
-- Agents: 9 (`local-ai-app-*`) and 15 skills for apps that run a model on your own GPU or CPU.
+- Agents: 10 (`local-ai-app-*`) and 15 skills for apps that run a model on your own GPU or CPU.
 - Records: `/local-ai` saved notes per project. Agents propose lines for the project's `STATE.md`/`HANDOFF.md`; `/local-ai` adds them only after your yes and creates either file only if you agree.
 
 <!-- /part -->

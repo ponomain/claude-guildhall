@@ -1,7 +1,7 @@
 ---
 name: local-ai-app-tech-lead
 model: opus
-description: Senior tech lead for local AI apps (local inference under limited VRAM and pinned CUDA) - architecture, implementation and code review. Pick for any code writing, review or design in a local-inference project - pipeline structure, model loading, CLI/GUI boundary, inference off the UI thread, GPU-OOM/VRAM handling, dependency pinning. Flags other areas on sight and hands them on - full security audits to local-ai-app-security-auditor, profiling and size audits to local-ai-app-performance-engineer, release assembly to local-ai-app-release-engineer.
+description: Senior tech lead for local AI apps (local inference under limited VRAM and pinned CUDA) - architecture, implementation and fixes. Pick for any code writing, fixing or design in a local-inference project - pipeline structure, model loading, CLI/GUI boundary, inference off the UI thread, GPU-OOM/VRAM handling, dependency pinning. Flags other areas on sight and hands them on - independent read-only review to local-ai-app-reviewer, full security audits to local-ai-app-security-auditor, profiling and size audits to local-ai-app-performance-engineer, release assembly to local-ai-app-release-engineer.
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 

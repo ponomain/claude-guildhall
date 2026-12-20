@@ -44,7 +44,7 @@ GUARD_PROBE = {"session_id": "00000000-0000-4000-8000-00000000c0de", "hook_event
                "tool_name": "Bash", "tool_input": {"command": "echo guildhall-install-check"}}
 DESCRIPTIONS = {
     "jvm": "11 JVM agents, 8 skills, COMMERCIAL.md, /jvm, /memorize, /commit",
-    "local-ai": "9 local-AI agents, 15 skills, shared rules, /local-ai, /memorize, /commit",
+    "local-ai": "10 local-AI agents, 15 skills, shared rules, /local-ai, /memorize, /commit",
     "llm-app": "2 Python LLM-app agents, 4 skills (incl. ai-app-security), /commit; no hooks",
     "web": "2 JS/TS web agents, the ai-app-security skill, /commit; no hooks",
     "logging": "hooks that log prompts and subagent runs, /privacy, /retro-review, retro-analyst",

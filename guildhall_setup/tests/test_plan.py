@@ -99,7 +99,7 @@ class PartsTests(unittest.TestCase):
         dests = [s.dest for s in specs]
         self.assertEqual(len(dests), len(set(dests)), "no destination twice")
         self.assertIn("commands/guildhall.md", dests)
-        self.assertEqual(11 + 9 + 2 + 2 + 3, sum(1 for d in dests if d.startswith("agents/")))
+        self.assertEqual(11 + 10 + 2 + 2 + 3, sum(1 for d in dests if d.startswith("agents/")))
         self.assertEqual(8 + 15 + 3, len({d.split("/")[1] for d in dests if d.startswith("skills/")}))
         for spec in specs:
             self.assertNotIn("tests", Path(spec.dest).parts)

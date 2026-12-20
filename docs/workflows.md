@@ -114,7 +114,8 @@ Applications that run model inference on your own GPU or CPU. All agents follow 
 
 | Agent | Model | Responsibility | May not |
 |---|---|---|---|
-| `local-ai-app-tech-lead` | opus | Architecture, implementation and code review of the inference app | Run a full security audit or profiling session inline; assemble releases; maintain repository docs |
+| `local-ai-app-tech-lead` | opus | Architecture, implementation and fixes of the inference app | Run a full security audit or profiling session inline; assemble releases; maintain repository docs |
+| `local-ai-app-reviewer` | opus | Independent read-only code review before a release or after a large change | Edit files; commit; download weights; fix what it finds |
 | `local-ai-app-qa-engineer` | sonnet | Test suite, hostile inputs, resilience and leak checks | Redesign the pipeline; hunt exploits; commit real user recordings as fixtures |
 | `local-ai-app-security-auditor` | opus | Runs security audits and applies contained fixes | Write exploits or help bypass a model license; redesign architecture; upload code or samples without approval |
 | `local-ai-app-performance-engineer` | sonnet | Hangs, speed, size and footprint, measured | Claim a result without a measurement; redesign threading or architecture |
@@ -133,6 +134,7 @@ flowchart LR
   U(["You"]) -->|"/local-ai"| M["Main session"]
   subgraph AG["local-ai agents"]
     TL["local-ai-app-tech-lead"]
+    REV["local-ai-app-reviewer"]
     QA["local-ai-app-qa-engineer"]
     SEC["local-ai-app-security-auditor"]
     PERF["local-ai-app-performance-engineer"]
@@ -142,6 +144,9 @@ flowchart LR
     REL["local-ai-app-release-engineer"]
     REPO["local-ai-app-repo-maintainer"]
   end
+  REV -->|"fixes"| TL
+  REV -->|"security depth"| SEC
+  REV -->|"regression tests"| QA
   M -->|"launches one agent after your yes"| AG
   TL -->|"tests"| QA
   TL -->|"security smells"| SEC
