@@ -52,6 +52,7 @@ class PartsTests(unittest.TestCase):
             with self.subTest(selected=selected):
                 dests = {f.dest for f in parts.files_for(REPO, selected)}
                 self.assertIn("commands/memorize.md", dests)
+                self.assertIn("commands/memorize-clear.md", dests)
                 self.assertIn("agent-stack/hooks/state_tool.py", dests, "the script /memorize calls")
                 self.assertIn("agent-stack/hooks/session_recover.py", dests, "state_tool.py unsaved imports it")
                 self.assertIn("agents/prompt-engineer.md", dests)
@@ -60,6 +61,7 @@ class PartsTests(unittest.TestCase):
             with self.subTest(selected=selected):
                 dests = {f.dest for f in parts.files_for(REPO, selected)}
                 self.assertNotIn("commands/memorize.md", dests)
+                self.assertNotIn("commands/memorize-clear.md", dests)
                 self.assertNotIn("commands/commit.md", dests)
                 self.assertNotIn("agents/prompt-engineer.md", dests)
                 self.assertEqual("guard" not in selected, "agent-stack/hooks/session_recover.py" in dests)

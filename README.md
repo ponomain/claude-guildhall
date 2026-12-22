@@ -21,8 +21,8 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 
 | Part | What you get | Default |
 |---|---|---|
-| `jvm` | 11 agents and 8 skills for Java and Kotlin backend work (not Android or Multiplatform), `/jvm`, `/memorize` | you choose |
-| `local-ai` | 10 agents and 15 skills for apps that run a model on your own GPU or CPU, `/local-ai`, `/memorize` | you choose |
+| `jvm` | 11 agents and 8 skills for Java and Kotlin backend work (not Android or Multiplatform), `/jvm`, `/memorize`, `/memorize-clear` | you choose |
+| `local-ai` | 10 agents and 15 skills for apps that run a model on your own GPU or CPU, `/local-ai`, `/memorize`, `/memorize-clear` | you choose |
 | `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai` and `web`; no hooks | no |
 | `web` | 2 agents and 1 skill (`ai-app-security`) for JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls; no hooks | no |
 | `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review` | yes |
@@ -35,7 +35,7 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 
 1. Restart Claude Code.
 2. Run `/guildhall` to see your commands and how to turn things off.
-3. Run `/jvm` or `/local-ai` inside a project; before `/clear` or a new session, `/memorize` saves where you stopped. The `llm-app` and `web` agents have no command of their own: ask for one by name.
+3. Run `/jvm` or `/local-ai` inside a project; before `/clear` or a new session, `/memorize` saves where you stopped, and `/memorize-clear` saves it and then offers to clear the conversation ([where that works](docs/workflows.md#session-memory)). The `llm-app` and `web` agents have no command of their own: ask for one by name.
 
 The stack's commands name each subagent before launching it and wait for your yes ([launch rules](common/DELEGATION.md)). How the agents work together: [docs/workflows.md](docs/workflows.md).
 

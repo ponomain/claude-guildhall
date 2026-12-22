@@ -46,7 +46,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn("agent_stack_cli.py", out)
         self.assertNotIn("/token-review", out)
         self.assertNotIn("<!--", out)
-        self.assertIn("<DATA_DIR>", out, "only the three installer tokens are replaced")
+        self.assertIn("<DATA_DIR>", out, "only the installer tokens are replaced")
         self.assertEqual("# Help\nAlways here.\n- `/jvm` resumes JVM work.\n", out[: out.index("- `/privacy`")])
 
     def test_render_no_parts_keeps_rest(self):

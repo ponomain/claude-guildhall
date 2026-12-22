@@ -109,6 +109,14 @@ class InstallTests(CliTestCase):
             with self.subTest(part=name):
                 self.assertNotIn("/memorize", install.DESCRIPTIONS[name])
 
+    def test_memorize_clear_points_at_the_installed_memorize(self):
+        self.assertEqual(0, self.run_main("--yes", "--parts", "jvm"), self.output())
+        commands = self.claude / "commands"
+        text = (commands / "memorize-clear.md").read_text(encoding="utf-8")
+        self.assertNotIn("<COMMANDS_DIR>", text)
+        self.assertIn(f"`{commands.as_posix()}/memorize.md`", text)
+        self.assertTrue((commands / "memorize.md").is_file())
+
     def test_yes_with_logging_requires_exclude_choice(self):
         before = tree(self.claude)
         self.assertEqual(2, self.run_main("--yes", "--parts", "logging"))

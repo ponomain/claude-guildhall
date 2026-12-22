@@ -296,10 +296,12 @@ flowchart TD
   NM --> LS
   MG --> A
   A --> W["Work: the notes are updated after each step you accept"]
-  W -->|"you type /memorize jvm or /memorize local-ai"| SV["Merges the conversation into the notes and saves them"]
+  W -->|"you type /memorize or /memorize-clear with jvm or local-ai"| SV["Merges the conversation into the notes and saves them"]
 ```
 
-An earlier session counts if it used the same stack's command or `/memorize` for this project and did work after the notes were last saved. At most the three newest such sessions are merged, and a long extract is cut. Once the merge is saved, what was left out is not offered again, and the command tells you so.
+`/memorize-clear` saves the same notes and, if every section was saved, asks whether to clear the conversation. It can clear only in the Claude desktop app; elsewhere it saves the notes and you type `/clear` yourself. Clearing this way also stops the session's background commands, subagents and loops, which a typed `/clear` does not; "Undo clear" brings the conversation back.
+
+An earlier session counts if it used the same stack's command, `/memorize` or `/memorize-clear` for this project and did work after the notes were last saved. At most the three newest such sessions are merged, and a long extract is cut. Once the merge is saved, what was left out is not offered again, and the command tells you so.
 
 Nothing is merged while logging is off, and a session that ran in an excluded project is skipped, both without a notice; the notes are still shown and saved. [privacy.md](privacy.md) says what is read from transcripts and sent to the model. For `llm-app` or `web` work, use `/jvm` and `/memorize jvm` if the jvm part is installed.
 

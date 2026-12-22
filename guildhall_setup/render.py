@@ -1,6 +1,6 @@
 """Token substitution and part blocks for installed text files.
 
-Only `<PY>`, `<HOOKS_DIR>` and `<DELEGATION>` are replaced; `<DATA_DIR>` stays a runtime word. A
+Only the TOKENS below are replaced; `<DATA_DIR>` stays a runtime word. A
 `<!-- part:X -->` ... `<!-- /part -->` block is kept without its markers when X is selected; bad
 markers raise RenderError. A value with a quote, backtick, `$`, `%` or control character raises
 UnsafePathError, because values land in single-quoted shell words and YAML.
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-TOKENS = ("<PY>", "<HOOKS_DIR>", "<DELEGATION>")
+TOKENS = ("<PY>", "<HOOKS_DIR>", "<DELEGATION>", "<COMMANDS_DIR>")
 KNOWN_PARTS = ("jvm", "local-ai", "llm-app", "web", "logging", "guard", "tokens")
 
 # `%` is refused too: cmd.exe expands %NAME% inside double quotes.

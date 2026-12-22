@@ -98,7 +98,7 @@ def files_for(repo: Path, parts: set[str]) -> list[FileSpec]:
         for pack, skill in AI_APP_SHARED_SKILLS:
             specs += _skills(repo, pack, skill)
     if parts & {"jvm", "local-ai"}:
-        specs.append(_common(repo, "commands", "memorize.md"))
+        specs += [_common(repo, "commands", "memorize.md"), _common(repo, "commands", "memorize-clear.md")]
     if parts & AGENT_PARTS:
         specs += [_common(repo, "agents", "prompt-engineer.md"), _common(repo, "commands", "commit.md")]
     if "logging" in parts:
