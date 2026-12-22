@@ -19,7 +19,7 @@ Nothing is read after `/privacy off`; after `/privacy on` they also read session
 
 ## Excluding client and NDA projects
 
-For each client or NDA root folder (Step 5 of `docs\install-common.md`), run:
+For each client or NDA root folder (Step 5 of `install-common.md`), run:
 
 ```powershell
 & '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' exclude add 'D:/work/client-a'
@@ -27,28 +27,28 @@ For each client or NDA root folder (Step 5 of `docs\install-common.md`), run:
 
 Nothing under it is logged after that. Check with `exclude list`; undo with `exclude remove '<folder>'`. Then run `setup done`. Paths must be absolute with a drive letter (`D:/work/x`); Git Bash, UNC, `\\?\`, 8.3, relative and drive-only forms are refused.
 
-If you skip Step 5, `/jvm` and `/local-ai` ask on first use: reply with one `/privacy exclude <folder>` per folder, or `/privacy none`. Prompts sent before you answer, the first included, may already be logged: answer during install, or `forget` afterwards.
+If you skip Step 5, `/jvm` and `/local-ai` ask on first use: reply with one `/privacy exclude <folder>` per folder, or `/privacy none`. Prompts sent before you answer may already be logged: answer during install, or `forget` afterwards.
 
 ## A new client project later
 
-1. Inside that project, run `/privacy exclude` (root: nearest parent with `.git`, else current folder), or `/privacy exclude <absolute path>` from anywhere.
+1. Inside that project, run `/privacy exclude` (root: nearest parent with `.git`, else current folder), or `/privacy exclude <absolute path>`.
 2. If it was already logged, run `/privacy forget`.
 
 Other forms: `/privacy status`, `/privacy list`, `/privacy none`, `/privacy off`, `/privacy on`.
 
 ## Forgetting a project
 
-`forget 'D:/work/client-a'` is a dry run printing counts and the slug (`project: client-a`). Confirm with that slug:
+`forget 'D:/work/client-a'` is a dry run printing counts and the slug. Confirm with that slug:
 
 ```powershell
 & '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' forget 'D:/work/client-a' --delete --expect-slug client-a
 ```
 
-A wrong or missing `--expect-slug` deletes nothing. No path = current project. `/privacy forget` does both steps, deleting only after you confirm the slug in a later message. Irreversible; erases only that project's prompt log and worklog rows, never `reports\`, `retro\`, `state\` or `usage\`: delete those by hand.
+A wrong or missing `--expect-slug` deletes nothing. No path = current project. `/privacy forget` does both, deleting only after you confirm the slug in a later message. Irreversible; erases only that project's prompt log and worklog rows, never `reports\`, `retro\`, `state\` or `usage\`: delete those by hand.
 
 ## Kill switch
 
-`off` (creates an `OFF` file) or `AGENT_STACK_LOG=off` stops all logging; `on` removes the file.
+`off` (creates an `OFF` file) or `AGENT_STACK_LOG=off` stops all logging; `on` removes the file. The weekly reminder still runs; `/review-reminder off` stops it.
 
 ## Deleting data
 

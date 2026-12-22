@@ -25,7 +25,7 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 | `local-ai` | 10 agents and 15 skills for apps that run a model on your own GPU or CPU, `/local-ai`, `/memorize`, `/memorize-clear` | you choose |
 | `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai` and `web`; no hooks | no |
 | `web` | 2 agents and 1 skill (`ai-app-security`) for JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls; no hooks | no |
-| `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review` | yes |
+| `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review`, a weekly review reminder (`/review-reminder off` stops it) | yes |
 | `guard` | checks on GitHub writes and destructive commands; subagents must explain their commands | yes |
 | `tokens` | token report per session, `/token-review`; adds `logging` | no |
 
