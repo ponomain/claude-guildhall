@@ -108,7 +108,8 @@ def files_for(repo: Path, parts: set[str]) -> list[FileSpec]:
     if "guard" in parts:
         specs.append(FileSpec(repo / "common" / "hooks" / "github_guard" / "github_guard.py",
                               f"{HOOKS}/github_guard/github_guard.py", False))
-        specs += _hooks(repo, ("explain_guard.py",))  # standalone: needs no shared module
+        # explain_guard is standalone; skill_guard loads github_guard/github_guard.py next to it.
+        specs += _hooks(repo, ("explain_guard.py", "skill_guard.py"))
     if "tokens" in parts:
         specs += [FileSpec(repo / "common" / "usage" / n, f"{HOOKS}/{n}", False) for n in _TOKEN_SCRIPTS]
         specs += [_common(repo, "commands", "token-review.md"), _common(repo, "agents", "token-analyst.md")]

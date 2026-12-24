@@ -48,7 +48,8 @@ DESCRIPTIONS = {
     "llm-app": "2 Python LLM-app agents, 4 skills (incl. ai-app-security), /commit; no hooks",
     "web": "2 JS/TS web agents, the ai-app-security skill, /commit; no hooks",
     "logging": "hooks that log prompts and subagent runs, /privacy, /retro-review, /review-reminder, retro-analyst",
-    "guard": "github_guard: asks before GitHub writes; explain_guard: subagents explain commands",
+    "guard": "github_guard: asks before GitHub writes; skill_guard: asks before skill scripts run; "
+             "explain_guard: subagents explain commands",
     "tokens": "token accounting hooks, /token-review, token-analyst (needs logging)",
 }
 _LEGACY = re.compile(r"ai-log-[A-Za-z0-9_-]*\.ps1", re.IGNORECASE)

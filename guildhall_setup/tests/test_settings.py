@@ -62,7 +62,7 @@ class HooksFromExampleTests(unittest.TestCase):
             by_part.setdefault(e.part, []).append(e)
         self.assertEqual({"logging", "guard", "tokens"}, set(by_part))
         self.assertEqual(3, len(by_part["logging"]))
-        self.assertEqual(4, len(by_part["guard"]))
+        self.assertEqual(5, len(by_part["guard"]))
         explain = [e for e in by_part["guard"] if e.event == "PermissionRequest"]
         self.assertEqual(1, len(explain))
         self.assertEqual("Bash|PowerShell|Monitor", explain[0].matcher)
@@ -147,7 +147,7 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(before["hooks"]["Stop"], merged["hooks"]["Stop"])
         self.assertEqual(before["hooks"]["UserPromptSubmit"][0], merged["hooks"]["UserPromptSubmit"][0])
         self.assertEqual(2, len(merged["hooks"]["UserPromptSubmit"]))
-        self.assertEqual(3, len(merged["hooks"]["PreToolUse"]))
+        self.assertEqual(4, len(merged["hooks"]["PreToolUse"]))
 
     def test_merge_into_empty(self):
         merged, added, _, _ = settings.merge({}, self.entries)

@@ -47,7 +47,7 @@ Checks before and during an install:
 
 ## 1. What is stored where
 
-The common layer adds hooks that log your prompts and subagent runs, a guard that asks before GitHub writes, a hook that makes subagents explain commands (Step 8), the commands `/guildhall` (help), `/jvm`, `/local-ai`, `/memorize` (saves their notes before `/clear`), `/memorize-clear` (saves them, then offers to clear: [session memory](workflows.md#session-memory)), `/retro-review`, `/review-reminder` (switches the weekly review reminder, Step 4), `/privacy` (privacy controls, Step 11), and the agent `retro-analyst`.
+The common layer adds hooks that log your prompts and subagent runs, a guard that asks before GitHub writes, a guard that asks before skill scripts run or skills are installed, a hook that makes subagents explain commands (Step 8), the commands `/guildhall` (help), `/jvm`, `/local-ai`, `/memorize` (saves their notes before `/clear`), `/memorize-clear` (saves them, then offers to clear: [session memory](workflows.md#session-memory)), `/retro-review`, `/review-reminder` (switches the weekly review reminder, Step 4), `/privacy` (privacy controls, Step 11), and the agent `retro-analyst`.
 
 - `<CLAUDE_HOME>\agent-stack\` holds the hooks (`hooks\`) and all data (`<DATA_DIR>`):
   - `ai-log\`: your prompts, one JSONL file per project and day. `worklog\`: one row per finished subagent run. `state\`: per-project stack state. `state\inbox\`: short-lived text files the `/jvm`, `/local-ai`, `/memorize` and `/memorize-clear` commands write notes into; each is deleted when read. `state\explain\`: one refusal counter per subagent for the command-explanation hook (a number, no command text).
@@ -114,6 +114,12 @@ Copy-Item "<STACK_DIR>\common\hooks\explain_guard.py" "<HOOKS_DIR>/"
 ```
 
 Copies the command-explanation hook (one standalone file) into `<CLAUDE_HOME>\agent-stack\hooks`; overwrites a same-named file; touches nothing else; undo by deleting it.
+
+```powershell
+Copy-Item "<STACK_DIR>\common\hooks\skill_guard.py" "<HOOKS_DIR>/"
+```
+
+Copies the skill guard into `<CLAUDE_HOME>\agent-stack\hooks`; overwrites a same-named file; touches nothing else; undo by deleting it. It uses the parser of `github_guard\github_guard.py`, so copy that folder too.
 
 ## 5. Exclude client and NDA projects (required, before first use)
 
@@ -208,6 +214,8 @@ The `PermissionRequest` entry of the command-explanation hook, inside `hooks`:
 
 When a subagent's call is about to show you a permission prompt and its `description` is not `what it does | why the task needs it`, the call is refused so the agent can add it; after 2 refusals you get the prompt with a notice. Turn it off with the environment variable `AGENT_STACK_EXPLAIN=off`. Details and [VERIFY] items: [hook-schema.md, section 5](hook-schema.md#5-command-explanation-hook-explain_guardpy-permissionrequest).
 
+The second `Bash|PowerShell|Monitor` entry under `PreToolUse` is the skill guard (`skill_guard.py`). It asks before a command runs a file from a skill folder or installs a skill. It has no `onFailure` key; the reason, and what the guard misses: [hook-schema.md, section 6](hook-schema.md#6-skill-guard-skill_guardpy-pretooluse).
+
 ## 9. Optional: add the launch rule to your `CLAUDE.md`
 
 `<STACK_DIR>\common\CLAUDE.snippet.md` holds the rule announce-before-launch (full text: `<STACK_DIR>\common\DELEGATION.md`): before every subagent launch Claude names the agent, model, task, allowed and forbidden files, and what it will report, then waits for your yes. To apply it everywhere, open your own `<CLAUDE_HOME>\CLAUDE.md` (or a project's `CLAUDE.md`) in an editor and paste the block yourself. No installer or agent edits this file for you.
@@ -301,12 +309,12 @@ Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`. The kill s
 ## 12. Rollback
 
 1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
-2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `memorize-clear.md`, `retro-review.md`, `review-reminder.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 8 hook files, `explain_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
+2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `memorize-clear.md`, `retro-review.md`, `review-reminder.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 8 hook files, `explain_guard.py`, `skill_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
 3. If you did Step 9, delete the pasted block from your `CLAUDE.md`. If you did Step 14, also follow its "Remove" part.
 4. Optionally delete the data or the whole `<CLAUDE_HOME>\agent-stack` folder (not recoverable).
 5. Close and restart **every** open Claude Code session (this applies after `install.py --uninstall` too). [VERIFY] whether a running session reloads changed hooks: if it does not, it may still run the removed guard, and with the script gone Python exits with code 2, which blocks every command, GitHub MCP call and file edit there.
 
-**If every Bash/PowerShell command is blocked** (the guard is broken while its `onFailure: block` entries remain, or its script file is gone while any of its entries remain, which also blocks file edits): Claude cannot fix this for you, because the guard blocks its commands. Close the session, open `<CLAUDE_HOME>\settings.json` in a text editor (Notepad works) and either delete the line `"onFailure": "block",` from the two `github_guard` entries (the guard then fails open again) or delete the whole `github_guard` entries under `PreToolUse`. If the script file is missing, removing `onFailure` does not help: delete all three entries. Remove the comma before a closing `}` if one is left, save, check the file is valid JSON, and start a new session. A backup made by `install.py` lies next to it as `settings.json.<time>.bak`. Then reinstall or repair the guard and run `install.py` again.
+**If every Bash/PowerShell command is blocked** (the guard is broken while its `onFailure: block` entries remain, or its script file is gone while any of its entries remain, which also blocks file edits; a missing `skill_guard.py` blocks commands only): Claude cannot fix this for you, because the guard blocks its commands. Close the session, open `<CLAUDE_HOME>\settings.json` in a text editor (Notepad works) and either delete the line `"onFailure": "block",` from the two `github_guard` entries (the guard then fails open again) or delete the whole `github_guard` entries under `PreToolUse`. If the script file is missing, removing `onFailure` does not help: delete all three entries (or the `skill_guard` entry, if that is the missing file). Remove the comma before a closing `}` if one is left, save, check the file is valid JSON, and start a new session. A backup made by `install.py` lies next to it as `settings.json.<time>.bak`. Then reinstall or repair the guard and run `install.py` again.
 
 ## 13. Known limits
 

@@ -339,6 +339,7 @@ A hook is code that Claude Code runs around a tool call. An instruction is text 
 | Gate | Enforced by | Scope and limits |
 |---|---|---|
 | Approval for GitHub writes | **Hook** (`github_guard`), plus instructions | The hook forces a permission prompt for recognized writes and blocks force pushes and similar. It is not a sandbox: it does not inspect script files, `git` or `gh` aliases, or writes made from other languages. See [its limits](../common/hooks/github_guard/README.md). |
+| Approval before skill files run or a skill is installed | **Hook** (`skill_guard`), partial | Asks before a shell command runs a file from a skill folder or installs a skill with the `skills` CLI. Plugin folders are not covered, and it is not a sandbox. See [its limits](hook-schema.md#6-skill-guard-skill_guardpy-pretooluse). |
 | Announce every agent launch and wait for yes | **Instruction only** | Written in `DELEGATION.md`, the stack commands and an optional `CLAUDE.md` block. No hook checks agent launches. |
 | Approval of each commit | **Instruction only** | `github_guard` does not gate a local `git commit`. |
 | Approval of build-file and dependency changes | **Instruction only** | Part of the agent definitions and common rules. |

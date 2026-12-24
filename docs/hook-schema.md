@@ -83,7 +83,7 @@ permission_mode, agent_id and agent_type (only inside a subagent or with
 
 ## 3. Design consequences
 
-- Hooks print nothing and exit 0 (exceptions: the decision or notice of section 5, and the `systemMessage` of `review_reminder.py`, [install-common.md](install-common.md#4-copy-the-hooks)).
+- Hooks print nothing and exit 0 (exceptions: the decisions of `github_guard.py` and of section 6, the decision or notice of section 5, and the `systemMessage` of `review_reminder.py`, [install-common.md](install-common.md#4-copy-the-hooks)).
 - If the stop event gives no transcript path, derive the subagent path as
   `<dir of transcript_path>\<session_id>\subagents\agent-<agent_id>.jsonl`
   (+ `.meta.json`) [VERIFY].
@@ -139,3 +139,32 @@ After that there is no decision, only a notice, so the prompt is shown:
 - It never answers `allow`, and the script always exits 0. If the file is missing, Python itself exits 2, so remove the settings entry before deleting the file.
 - No output: main session, explained call, `AGENT_STACK_EXPLAIN=off`, bad or oversized input, and any error (state unreadable or unwritable, a link in the state path). The count is written before a denial is printed; if it cannot be written, nothing is denied.
 - Stored: `<DATA_DIR>\state\explain\<hash>.count` (hash = first 32 hex characters of the SHA-256 of `agent_id`), holding only the number of denials. No command, description or agent type. Counter files older than 7 days are deleted when the hook next writes one. `<DATA_DIR>` follows the same rule as for the other hooks. `/privacy off` and the exclude list do not affect this hook.
+
+## 6. Skill guard (`skill_guard.py`, PreToolUse)
+
+Registered with matcher `Bash|PowerShell|Monitor`, timeout 10 s. It asks you before a command that:
+
+- runs a file under a `skills` folder of `.claude`, `.agents`, `.cursor`, `.codex` or `.opencode`: through an interpreter, a shell or a runner such as `npx tsx`, directly, dot-sourced, piped into a shell, or by a relative path after `cd` into such a folder;
+- installs skills with the `skills` CLI (`add`, `install`, their short forms `a` and `i`, and the older package name `add-skill`), directly or through `npx`, `npm exec`, `pnpm`, `yarn` or `bunx`.
+
+Reading, listing and editing those files is silent, and so is everything under `.claude/plugins`.
+
+Stdin fields read: `hook_event_name`, `tool_name`, `cwd`, `tool_input.command`. Output is nothing, or:
+
+```json
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "Skill guard: <what was matched>"}}
+```
+
+- It never answers `allow` or `deny`, writes no files and always exits 0. Bad input, an internal error or a missing parser asks. A command that cannot be parsed asks only if it mentions skills or the current folder is a skill folder.
+- It loads the command parser from `github_guard/github_guard.py` next to it, so both files must be installed. Without the parser every command asks.
+- Its settings entry has no `onFailure`: the `github_guard` entry with the same matcher already blocks the call when Python cannot start. If only this script crashes on loading or times out, the call goes through. If the file is missing, Python exits 2 and every shell command is blocked, so remove the settings entry before deleting the file.
+
+Where it does not protect. It is not a sandbox: it reads the command text, not the files.
+
+- A script copied out of the skill folder first, or started by another program: a script elsewhere, `npm run` or `npm install` in the skill folder, `find -exec`, `xargs`.
+- A path held in a variable set earlier (`S=.claude/skills/x; python $S/run.py`). An unknown variable before a visible `.claude/skills/` is recognised.
+- File content that is read and then evaluated, such as `iex (Get-Content ...)` or `eval "$(cat ...)"`, and inline code (`python -c`) that opens the file.
+- Plugin folders, and skill folders in other places.
+- `skills update`, `sync`, `migrate` and `use`, and skills installed by `git clone` or by copying files.
+
+It can also ask when nothing runs: a quoted path to a script inside a PowerShell array or assignment looks like a call.

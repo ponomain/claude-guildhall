@@ -69,11 +69,11 @@ class PartsTests(unittest.TestCase):
     def test_guard_only_file_set(self):
         dests = [f.dest for f in parts.files_for(REPO, {"guard"})]
         self.assertEqual(["agent-stack/hooks/explain_guard.py", "agent-stack/hooks/github_guard/github_guard.py",
-                          "commands/guildhall.md"], dests)
+                          "agent-stack/hooks/skill_guard.py", "commands/guildhall.md"], dests)
         example = json.loads((REPO / "common" / "settings.example.json").read_text(encoding="utf-8"))
         entries = hooks_from_example(example, {"guard"}, tokens_for(Path("C:/x/.claude")))
         scripts = {e.args[1].rsplit("/", 1)[-1] for e in entries}
-        self.assertEqual({"explain_guard.py", "github_guard.py"}, scripts,
+        self.assertEqual({"explain_guard.py", "github_guard.py", "skill_guard.py"}, scripts,
                          "every hook script of the guard part is installed by it")
 
     def test_llm_app_installs_its_agents_skills_and_shared_security_skill_only(self):
@@ -238,7 +238,8 @@ class PlanTests(FakeHomeTestCase):
         guard = self.claude / "agent-stack" / "hooks" / "github_guard" / "github_guard.py"
         self.assertTrue(guard.is_file())
         p = self.build({"jvm"}, m)
-        self.assertEqual(["agent-stack/hooks/explain_guard.py", "agent-stack/hooks/github_guard/github_guard.py"],
+        self.assertEqual(["agent-stack/hooks/explain_guard.py", "agent-stack/hooks/github_guard/github_guard.py",
+                          "agent-stack/hooks/skill_guard.py"],
                          sorted(a.dest for a in p.remove))
         m2 = plan.apply(p, self.claude, "skip", "20260105-000000")
         self.assertFalse(guard.exists())
@@ -253,7 +254,8 @@ class PlanTests(FakeHomeTestCase):
         guard = self.claude / "agent-stack" / "hooks" / "github_guard" / "github_guard.py"
         guard.write_text("# my change\n", encoding="utf-8")
         p = self.build({"jvm"}, m)
-        self.assertEqual(["agent-stack/hooks/explain_guard.py"], [a.dest for a in p.remove])
+        self.assertEqual(["agent-stack/hooks/explain_guard.py", "agent-stack/hooks/skill_guard.py"],
+                         sorted(a.dest for a in p.remove))
         self.assertEqual(["agent-stack/hooks/github_guard/github_guard.py"], [a.dest for a in p.kept])
         plan.apply(p, self.claude, "skip", "20260105-000000")
         self.assertEqual("# my change\n", guard.read_text(encoding="utf-8"))

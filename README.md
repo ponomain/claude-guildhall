@@ -26,7 +26,7 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 | `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai` and `web`; no hooks | no |
 | `web` | 2 agents and 1 skill (`ai-app-security`) for JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls; no hooks | no |
 | `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review`, a weekly review reminder (`/review-reminder off` stops it) | yes |
-| `guard` | checks on GitHub writes and destructive commands; subagents must explain their commands | yes |
+| `guard` | checks on GitHub writes and destructive commands; asks before a command runs a file from a skill folder or installs a skill; subagents must explain their commands | yes |
 | `tokens` | token report per session, `/token-review`; adds `logging` | no |
 
 `jvm`, `local-ai`, `llm-app` and `web` also install `/commit` and one shared agent, `prompt-engineer`, which writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, agent definitions).
@@ -65,6 +65,7 @@ Details and all privacy commands: [docs/privacy.md](docs/privacy.md).
 - It is not a sandbox: script files, other programming languages and `git`/`gh` aliases are not inspected ([limits](common/hooks/github_guard/README.md)).
 - If the guard crashes or times out, file edits still go through.
 - If its script file goes missing, shell commands and file edits are all blocked until you edit `settings.json` by hand ([Rollback](docs/install-common.md#12-rollback)).
+- The skill-folder check misses a script copied elsewhere first, does not cover plugin folders, and lets the command through if its own script crashes or times out ([limits](docs/hook-schema.md#6-skill-guard-skill_guardpy-pretooluse)).
 - The check of subagent explanations does not verify that they are true.
 - A global hook of your own that logs prompts into any repository with a marker line can write them into a client repository: the stack never creates that marker in commercial mode but cannot turn off your hooks, so check the `hooks` section of `settings.json` before working on client code.
 - Agents stop and ask more often than the guard requires: `local-ai-app-repo-maintainer` needs your approval for each commit separately, and every GitHub write (push, PR and issue actions, releases, workflow files, repository settings) needs your approval for that action.
