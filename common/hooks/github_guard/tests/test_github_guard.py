@@ -412,6 +412,22 @@ class TestRecursiveDelete(unittest.TestCase):
             with self.subTest(c=c):
                 self.assertIsNone(bash(c))
 
+    def test_wrappers_do_not_hide_the_hard_block(self):
+        for c in ["timeout -k 5 5 rm -rf ~", "timeout -vk 5 5 rm -rf ~", "timeout -s KILL 5 git push --force",
+                  "timeout --signal KILL 5 git push -f", "env -S 'rm -rf ~'", "env -iS'A=1 git push' --force",
+                  "env --split-string='bash -c' 'rm -rf ~'", "env --unset X rm -rf ~", "sudo -nu root rm -rf ~",
+                  "sudo -H rm -rf ~", "sudo -H unknown-wrapper rm -rf ~", "doas -u root rm -rf ~",
+                  "nice --adjustment 5 rm -rf ~", "stdbuf -o L rm -rf ~", "command time -o log rm -rf ~",
+                  "xargs --max-args 1 git push -f", "xargs -p rm -rf ~", "caffeinate -t 5 rm -rf ~",
+                  "start /d C:/x rm -rf ~", "wsl --shell-type login rm -rf ~", "bash -euo pipefail -c 'rm -rf ~'",
+                  "echo 'rm -rf ~' | bash -o pipefail", "sudo " * 31 + "rm -rf ~", "A=1 " * 900 + "git push -f"]:
+            with self.subTest(c=c[:60]):
+                self.assertEqual(bash(c), "deny")
+        self.assertEqual(ps("Start-Process -Wi Hidden git 'push -f'"), "deny")
+        for c in ["timeout -k 5 60 npm test", "env -S 'node --no-warnings' app.js", "bash -euo pipefail run.sh"]:
+            with self.subTest(c=c):
+                self.assertIsNone(bash(c))
+
     def test_relative_to_cwd(self):
         self.assertEqual(bash("rm -rf .", cwd=r"C:\Work\Alpha"), "deny")
         self.assertEqual(bash("rm -rf .", cwd=r"C:\Work\Alpha\hooks"), "ask")
@@ -588,10 +604,30 @@ class TestPersistentPaths(unittest.TestCase):
         self.check("ask", [
             "git diff --output=" + guard,
             "git log -p --output " + guard,
+            "cd %s && git diff --output=skill_guard.py" % self.HOOKS,
+            "git -C %s diff --output=skill_guard.py" % self.HOOKS,
+            "git -C ~/.claude -C agent-stack/hooks diff --output skill_guard.py",
             "git -c diff.external='rm %s' diff" % guard,
             "python -c \"import os; os.system('del %s')\"" % guard,
             "python -Ic \"import pathlib; pathlib.Path('%s').touch()\"" % guard,
             "python - %s < x.py" % guard,
+        ])
+        self.check(None, ["git -C .claude/agents diff --output=/tmp/x.patch", "git -C ../x diff --output=x.patch"])
+
+    def test_attached_values_braces_and_shell_commands_in_code(self):
+        self.check("ask", [
+            "curl -sLo.claude/agents/x.md https://example.com/x", "wget -qO.claude/agents/x.md https://example.com/x",
+            "tar -xf x.tgz -C.claude/skills", "unzip x.zip -d.claude", "cp -rt.claude agents",
+            "python -Ic\"open('.claude/agents/x.md','w')\"", "node --eval=\"fs.unlinkSync('.claude/agents/x.md')\"",
+            "rm .claude/{agents,skills}/x.md", "rm .claude/{a,{agents,b}}/x.md", "rm .claude/{settings.json,x}",
+            "for f in .claude/{agents,x}/*; do rm $f; done", "ls .claude/{agents,x}/* | xargs rm",
+            "python -c \"import os; os.system('rm %s/skill_guard.py')\"" % self.HOOKS,
+            "python -c \"import subprocess; subprocess.run(['rm', '.claude/agents/x.md'])\"",
+        ])
+        self.check(None, [
+            "curl -o./x.json https://example.com/x", "tar -czf b.tgz -C.claude skills", "rm build/{a,b}.txt",
+            "cp .claude/{agents,skills}/x.md backup/", "git diff -- .claude/{agents,skills}",
+            "python -c \"import os; os.system('cat .claude/agents/x.md')\"",
         ])
 
     def test_whole_claude_folder(self):
@@ -629,6 +665,7 @@ class TestPersistentPaths(unittest.TestCase):
                            ("ask", os.path.join(HOME, ".claude", "agent-stack", "data-dir.txt")),
                            (None, os.path.join(HOME, ".claude", "agent-stack", "state", "inbox", "0123456789abcdef.txt")),
                            (None, os.path.join(HOME, ".claude", "agent-stack", "usage", "advice", "decisions.md")),
+                           ("ask", r"C:\Work\Beta\.claude.\agents\x.md"), ("ask", r".claude.\settings.json"),
                            (None, r"C:\Work\Beta\skills\x\SKILL.md")]:
             with self.subTest(path=path):
                 self.assertEqual(tool("Write", {"file_path": path}), want)
@@ -720,6 +757,9 @@ class TestProcess(unittest.TestCase):
         folder = "/" + "d" * 60_000
         for want, cmd in [(None, "tar -" + "x" * 100_000 + "1"),
                           (None, "sed '-" + "i" * 100_000 + "\n'"),
+                          ("deny", "a;" * 20_000 + "cat " + "<<A " * 4000 + "\n" + "A\n" * 4000 + "rm -rf ~"),
+                          ("deny", "rm -rf ~; " + "sudo " * 4000 + "x " + ">a " * 8000),
+                          ("ask", "git -C '" + "$/" * 70_000 + "' diff " + "--output=x " * 12_000),
                           ("ask", "cp " + "a " * 40_000 + folder + "/.claude"),
                           ("ask", "cd " + folder + "; " + "rm a; " * 38_000),
                           ("deny", "a=" + "x" * 4000 + "; rm " + "$a$a$a$a$a$a$a$a " * 17_000 + "; rm -rf ~")]:

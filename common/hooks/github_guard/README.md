@@ -7,7 +7,7 @@ Mechanically enforces the "GitHub access policy": reads are free, every GitHub w
 - **ask** (forces a permission prompt): any other `git push` (incl. `git subtree/lfs push`, inline `-c alias.*`); `gh <group> <write-verb>` (pr/issue/release/repo/workflow/run/label/secret/variable/...); `gh api` with a non-GET method, `-f/-F/--field/--raw-field/--input`, or a graphql mutation; `curl`/`Invoke-RestMethod`/`Invoke-WebRequest` to `api.github.com`/`uploads.github.com` with a non-GET method or a body; GitHub MCP tools whose action names a write; other recursive deletes; Edit/Write/NotebookEdit of any `.claude/settings*.json`, the global `CLAUDE.md`, a hooks directory, this guard, or `.github/workflows/*`; shell commands that write/run something naming those files; changes to the [protected paths](#protected-paths); unparseable or too-deeply-nested commands; any internal error ("guard error").
 - **allow** (prints nothing): everything else, e.g. `gh pr view`, `gh api <path>`, `git log/diff/status/fetch/pull/clone`, and text that only *mentions* `git push` (quoted args, echo, commit messages, grep patterns, quoted heredocs).
 
-Commands are tokenized (bash, PowerShell and cmd quoting, `$()`/backticks, heredocs, line continuations, `;` `&&` `||` `|` `&` newlines, subshells/blocks), then wrappers are unwrapped: env prefixes, `sudo/env/xargs/nohup/time/timeout`, `bash|sh -c`, `powershell|pwsh -Command/-EncodedCommand`, `cmd /c`, `eval`, `Invoke-Expression`, `Start-Process`, `wsl`, `echo ... | bash`. Names are case-insensitive with `.exe` stripped.
+Commands are tokenized (bash, PowerShell and cmd quoting, `$()`/backticks, heredocs, line continuations, `;` `&&` `||` `|` `&` newlines, subshells/blocks), then wrappers are unwrapped: env prefixes, `sudo/env/xargs/nohup/time/timeout` with their options (also `env -S`), `bash|sh -c`, `powershell|pwsh -Command/-EncodedCommand`, `cmd /c`, `eval`, `Invoke-Expression`, `Start-Process`, `wsl`, `echo ... | bash`. Names are case-insensitive with `.exe` stripped.
 
 ## Protected paths
 The guard asks before Edit/Write/NotebookEdit or a shell command changes, moves or deletes:
@@ -22,11 +22,11 @@ Recognized changes, when the command names the path:
 - delete, move, copy-to, link and permission commands, `find -delete` and `-exec`;
 - `curl -o`, `wget -O` or `-P`, `Invoke-WebRequest -OutFile`, and `tar -x`, `unzip` or `Expand-Archive` with the path as the target folder;
 - `git` `checkout`, `restore`, `rm`, `mv`, `clean`, `clone`, `pull`, `apply` and `stash`, and `--output` of any `git` command;
-- inline `python -c` or `node -e` code with the path and a recognized write, such as `open(path, 'w')`, `unlink` or `copy`.
+- inline `python -c` or `node -e` code with the path and a recognized write, such as `open(path, 'w')`, `unlink`, `copy` or `os.system('rm ...')`.
 
 Deleting, moving, unpacking into, `git` changes to and `find -delete` in the whole `.claude` or `.claude/agent-stack` folder also ask. Copying into one of them asks when a copied name is protected or cannot be told (`cp -r template/* ~/.claude/`).
 
-The guard follows relative paths after `cd` with a literal folder, variables set in the same command as `D=...` or `$D = ...`, `for f in ...`, and `... | Remove-Item` or `| xargs rm` right after a command that names the path.
+The guard follows relative paths after `cd` with a literal folder, `git -C` for `--output`, brace lists (`.claude/{agents,skills}`), variables set in the same command as `D=...` or `$D = ...`, `for f in ...`, and `... | Remove-Item` or `| xargs rm` right after a command that names the path.
 
 Silent: reading, listing and copying from these paths, running scripts in them, `git status`, `diff`, `log`, `add` and `commit`, `mkdir` and `touch` (except creating `OFF`), and the notes and reports the slash commands write under `.claude/agent-stack`.
 
@@ -37,10 +37,12 @@ Silent: reading, listing and copying from these paths, running scripts in them, 
   - bulk edits that take the file list from a pipe or a loop over command output: `grep -rl ... | xargs sed -i`, `Get-ChildItem ... | ForEach-Object { ... Set-Content }`, `foreach (...) { Remove-Item }`, `$files | Remove-Item`;
   - commands that do not name the path: `curl -O`, `tar -x` or `unzip` after `cd .claude/agents`, and `git checkout main`, `git clean -fdx` or unpacking an archive in the project root;
   - variables set or used in other forms: `export D=...`, `cd $D`, `[string]$p = ...`, `$env:D = ...`;
+  - a brace list at the start of a word (`{.claude/agents,x}/a.md`), and an option value without a space that does not start with `.`, `~`, `/`, `$` or a drive (`curl -oagents/x.md` after `cd .claude`);
+  - a folder set by a wrapper: `env -C .claude/agents git diff --output=x.md`;
   - a wildcard above the folder (`.claude/*/x.md`), an 8.3 short name or an existing link;
   - copying a whole `.claude` folder or an `.mcp.json` to a named project folder (`cp -r x/.claude other-project`), and `ln` or `chmod -R` on `.claude` itself.
 - It can ask when nothing important changes: `git rm --cached`, `git restore --staged` or `git clean -n` on a protected path, `chmod` on a skill script, or `git checkout` while the current folder is `.claude` or inside a skill.
-- It asks about a command that is too large to inspect: over 300,000 characters, with thousands of long paths or variable values, with a current folder path over 1,024 characters after `cd`, or with more than 30 nested wrappers such as `sudo`. In such a command a recursive delete of a relative path or a wildcard can give "ask" instead of "deny".
+- It asks about a command that is too large to inspect: over 300,000 characters, with thousands of long paths or variable values, with a current folder path over 1,024 characters after `cd`, or with more than 30 nested wrappers such as `sudo`. In such a command a recursive delete of a relative path or a wildcard can give "ask" instead of "deny"; behind many nested wrappers a delete of your home folder or a forced push is still denied.
 - `git`/`gh` aliases defined in config (`git p` -> push, `gh myalias`) are out of scope.
 - Script files (`bash deploy.sh`, `powershell -File x.ps1`, `python x.py`, `make`) are not inspected; neither are writes from other languages (e.g. `shutil.rmtree`, `requests.post`), `find -delete` and `git clean` outside the protected paths, or a command name hidden in a variable (only asks if args look like GitHub).
 - `cd` is tracked sequentially, ignoring subshell scope; unresolved variables in delete targets give "ask", not "deny".

@@ -11,6 +11,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import sys
 
 MAX_DEPTH = 8
@@ -340,6 +341,7 @@ class Parser:
 
     def _heredoc_bodies(self, i, heredocs, line_cmds):
         s, n = self.s, self.n
+        names = {norm_name(c.words[0]) for c in line_cmds if c.words} if heredocs else set()
         for delim, strip, quoted in heredocs:
             lines = []
             while i < n:
@@ -351,7 +353,6 @@ class Parser:
                     break
                 lines.append(line)
             body = "\n".join(lines)
-            names = {norm_name(c.words[0]) for c in line_cmds if c.words}
             if names & (SHELLS_BASH | SHELLS_PS | {"cmd"}):
                 dialect = "ps" if names & SHELLS_PS else "bash"
                 self.sub(body, dialect)
@@ -395,12 +396,22 @@ def is_stdin_shell(name, args):
             return idx + 1 < len(al) and al[idx + 1] == "-"
         return not any(not a.startswith("-") for a in al) and not any(
             is_prefix(a, "-file", 2) or is_prefix(a, "-encodedcommand", 2) for a in al)
-    for a in args:
-        if a == "-c" or (a.startswith("-") and not a.startswith("--") and "c" in a[1:]):
-            return False
-        if not a.startswith("-"):
-            return False
-    return True
+    inline, rest = shell_operands(args)
+    return not inline and not rest
+
+
+def shell_operands(args):
+    """Whether a bash-like shell gets -c, and the words after its options."""
+    k, inline = 0, False
+    while k < len(args) and args[k].startswith(("-", "+")):
+        a = args[k]
+        if a.startswith("--"):
+            k += a in ("--rcfile", "--init-file")
+        else:
+            inline = inline or a[0] == "-" and "c" in a
+            k += a.count("o") + a.count("O")  # each takes an option name: -euo pipefail
+        k += 1
+    return inline, args[k:]
 
 
 def is_prefix(word, full, minlen):
@@ -420,8 +431,13 @@ _HOME_VARS = re.compile(
     r"%userprofile%|\$userprofile|\$\{userprofile\})(?=/|$)", re.I)
 
 
+def _slashes(p):
+    """Forward slashes, and no dots or spaces at the end of a name: Windows drops them."""
+    return re.sub(r"([^./ *?\]])[. ]+(?=/|$)", r"\1", p.replace("\\", "/"))
+
+
 def _np(p):
-    p = p.replace("\\", "/")
+    p = _slashes(p)
     m = re.match(r"^/(?:mnt/|cygdrive/)?([a-zA-Z])(/|$)", p)
     if m:
         p = m.group(1) + ":/" + p[m.end():]
@@ -510,6 +526,26 @@ READONLY_CMDS = {
 }
 SHELL_KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "done", "fi",
                   "esac", "coproc"}
+# Wrappers that run the command after their options: short and long options whose value is the next word.
+WRAPPERS = {
+    "sudo": ("CDRTUacghprtu", ("--chdir", "--chroot", "--close-from", "--command-timeout", "--group", "--host",
+                               "--other-user", "--prompt", "--role", "--type", "--user")),
+    "doas": ("Cau", ()),
+    "env": ("CPSu", ("--chdir", "--split-string", "--unset")),
+    "xargs": ("EIJLPRSadns", ("--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs",
+                              "--process-slot-var")),
+    "timeout": ("ks", ("--kill-after", "--signal")),
+    "nice": ("n", ("--adjustment",)),
+    "stdbuf": ("eio", ("--error", "--input", "--output")),
+    "time": ("fo", ("--format", "--output")),
+    "exec": ("a", ()),
+    "caffeinate": ("tw", ()),
+    "nohup": ("", ()), "command": ("", ()), "builtin": ("", ()), "winpty": ("", ()), "call": ("", ()),
+}
+# Flags without a value. The command is also read as if the next word were one, so that
+# `sudo -H unknown-wrapper rm -rf ~` is not hidden behind a program the guard does not know.
+READ_TWICE = {"sudo": ("-H", "-P"), "xargs": ("-e", "-i", "-l", "-p")}
+ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 SENSITIVE_MARKERS = (".claude/settings", ".claude/hooks", ".claude/claude.md",
                      "github_guard", ".github/workflows/")
 # Changing these can switch a guard off, or plant instructions or programs for later sessions.
@@ -537,6 +573,15 @@ PYTHON = re.compile(r"(?:pyw?|pythonw?)[\d.]*")
 INLINE_CODE = re.compile(r"(?:pyw?|pythonw?|node|perl|ruby)[\d.]*")
 CODE_WRITES = re.compile(r"write|unlink|remove|rmtree|rename|os\.replace|copy|move|truncate|symlink|delete|rmsync|"
                          r"open\([^)]{0,300},\s*+(?:mode\s*+=\s*+)?['\"][^'\"]{0,3}[wax+]", re.I)
+# Shell commands started from inline code: a way to start one, and a command that changes files.
+CODE_SHELL = re.compile(r"system|popen|subprocess|child_process|exec|spawn", re.I)
+CODE_SHELL_CHANGES = re.compile(r"['\"`;&|]\s*(?:sudo\s+)?(?:rm|rmdir|rd|del|erase|mv|ren|cp|tee|ln|dd|chmod|sed\s+-i|"
+                                r"set-content|out-file)(?![\w-])|>\s*['\"]?[\w.~/$%:-]*\.(?:claude|mcp)", re.I)
+# Options of each command that take a path, for values written without a space (`-o.claude/x`).
+PATH_OPTIONS = {"curl": "o", "wget": "OP", "tar": "Cf", "unzip": "d", "patch": "do",
+                "cp": "t", "mv": "t", "ln": "t", "install": "t"}
+ABSOLUTE = re.compile(r"[~/\\$%]|[a-zA-Z]:")
+BRACES = re.compile(r"(?<!\$)\{([^{},]*,[^{}]*)\}")
 DOWNLOAD_TO = re.compile(r"-[a-zA-Z]*o|--output(?:-\w+)*|--directory-prefix|-(?i:outf\w*)")
 GITHUB_HOSTS = ("api.github.com", "uploads.github.com")
 
@@ -575,93 +620,140 @@ def check_script(text, dialect, ctx, depth):
     _sensitive_flow(out, ctx)
 
 
-def analyze(words, redirs, dialect, ctx, depth, unwrapped=0):
-    if unwrapped > MAX_WRAPPERS:
-        raise DepthError()
+def _after_options(words, k, name):
+    """Index of the first word after a wrapper's options, the string of `env -S`, the index for a second reading."""
+    letters, names = WRAPPERS[name]
+    second = None
+    while k < len(words) and (words[k].startswith("-") or name == "env" and ASSIGNMENT.match(words[k])):
+        a = words[k]
+        k += 1
+        if a.startswith("--"):
+            option, attached, value = a.partition("=")
+            if len(option) < 3 or not any(n.startswith(option) for n in names):
+                continue
+            splits = "--split-string".startswith(option)
+        else:
+            at = next((p for p, ch in enumerate(a) if ch in letters), 0) if a[0] == "-" else 0
+            if not at:
+                if second is None and a in READ_TWICE.get(name, ()):
+                    second = k + 1
+                continue
+            attached = value = a[at + 1:]
+            splits = a[at] == "S"
+        if not attached:
+            value = words[k] if k < len(words) else ""
+            k += 1
+        if name == "env" and splits:
+            return k, value, k
+    return k, None, second
+
+
+def _wsl_command(words, k):
+    """Index of the command `wsl` runs, and whether it runs without a shell."""
+    while k < len(words) and words[k].startswith("-"):
+        x = words[k].lower()
+        k += 1
+        if x in ("-e", "--exec", "--"):
+            return k, x != "--"
+        if x in ("-d", "--distribution", "-u", "--user", "--cd", "--shell-type", "--distribution-id"):
+            k += 1
+    return k, False
+
+
+def _started_by_powershell(args):
+    """The command line that Start-Process runs."""
+    fp, arglist, k = None, [], 0
+    while k < len(args):
+        a, x = args[k], args[k].lower()
+        if is_prefix(x, "-filepath", 2):
+            fp = args[k + 1] if k + 1 < len(args) else None
+            k += 2
+        elif is_prefix(x, "-argumentlist", 2) or x == "-args":
+            if k + 1 < len(args):
+                arglist.append(args[k + 1])
+            k += 2
+        elif x.startswith("-"):
+            k += 2 if x == "-ea" or any(is_prefix(x, f, 3) for f in (
+                "-verb", "-workingdirectory", "-windowstyle", "-credential", "-redirectstandardoutput",
+                "-redirectstandarderror", "-redirectstandardinput", "-erroraction")) else 1
+        else:
+            if fp is None:
+                fp = a
+            else:
+                arglist.append(a)
+            k += 1
+    return [fp] + [t for part in arglist for t in re.split(r"[,\s]+", part) if t] if fp else []
+
+
+def _unwrap(words, redirs, dialect, ctx, depth):
+    """Words and dialect of the command behind assignments, shell keywords and wrappers."""
+    k, unwrapped, first = 0, 0, True
+    while k < len(words):
+        w, name = words[k], norm_name(words[k])
+        # Past the limit the command already asks, so only a hard block still matters.
+        inspect = unwrapped <= MAX_WRAPPERS
+        started = name in ("start-process", "saps") or name == "start" and dialect == "ps"
+        if dialect != "ps" and ASSIGNMENT.match(w):
+            if inspect:
+                _assign(ctx, *w.split("=", 1))
+            k += 1
+        elif name in SHELL_KEYWORDS:
+            k += 1
+        elif dialect == "ps" and k + 1 < len(words) and words[k + 1] in ("=", "+=", "-="):
+            if inspect:
+                _assign(ctx, w.strip("${}"), " ".join(words[k + 2:]))
+            k += 2
+        elif name in WRAPPERS or name == "start" or started or name == "wsl" and _wsl_command(words, k + 1)[1]:
+            # The first look covers the redirects and the words of the later ones; they add only their own name.
+            _sensitive(words[k:] if first else words[k:k + 1], redirs if first else [], ctx)
+            first = False
+            if started:
+                if not inspect and not _spend(ctx, 4 * (len(words) - k)):
+                    raise DepthError()
+                words, redirs, k = _started_by_powershell(words[k + 1:]), [], 0
+            elif name == "start":
+                k += 1
+                while k < len(words) and (words[k].startswith("/") or words[k] == ""):
+                    k += 2 if words[k].lower() in ("/d", "/node", "/affinity", "/machine") else 1
+            elif name == "wsl":
+                k, dialect = _wsl_command(words, k + 1)[0], "bash"
+            else:
+                k, split, second = _after_options(words, k + 1, name)
+                if second and second < len(words) and ctx.budget >= 0 and _spend(
+                        ctx, 10 * sum(len(a) + 1 for a in words[second:] + redirs)):
+                    cwd = ctx.cwd
+                    analyze([w] + words[second:], redirs, dialect, ctx, depth)
+                    ctx.cwd = cwd
+                if split is not None:
+                    check_script(" ".join(["env", split] + [shlex.quote(a) for a in words[k:]]), "bash", ctx, depth + 1)
+                    return [], dialect
+                k += name == "timeout"  # the duration
+        else:
+            break
+        unwrapped += 1
+        if unwrapped == MAX_WRAPPERS + 1:
+            ctx.add("ask", "command nesting too deep to inspect")
+    return words[k:], dialect
+
+
+def analyze(words, redirs, dialect, ctx, depth):
+    words, dialect = _unwrap(words, redirs, dialect, ctx, depth)
     if not words:
         _sensitive(words, redirs, ctx)
         return
     w0 = words[0]
-    if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w0) and dialect != "ps":
-        _assign(ctx, *w0.split("=", 1))
-        return analyze(words[1:], redirs, dialect, ctx, depth, unwrapped + 1)
     name = norm_name(w0)
     args = words[1:]
     al = [a.lower() for a in args]
-    if name in SHELL_KEYWORDS:
-        return analyze(args, redirs, dialect, ctx, depth, unwrapped + 1)
     if name == "for" or name == "select":
         if len(args) > 2:
-            _assign(ctx, args[0], " ".join(args[2:]))
+            _assign(ctx, args[0], " ".join(_with_braces(args[2:], ctx)))
         return  # loop header; the body is a separate command after ';'/'do'
-    if args and args[0] in ("=", "+=", "-=") and dialect == "ps":
-        _assign(ctx, w0.strip("${}"), " ".join(args[1:]))
-        return analyze(args[1:], redirs, dialect, ctx, depth, unwrapped + 1)
     _sensitive(words, redirs, ctx)
 
     if ("$" in w0 or "%" in w0) and name not in ("$()",):
         if any(a in ("push",) or a in GH_GROUPS for a in al):
             ctx.add("ask", "indirect command name with GitHub-like arguments")
-        return
-
-    if name in ("sudo", "doas", "nohup", "time", "command", "builtin", "exec", "nice",
-                "stdbuf", "env", "xargs", "timeout", "winpty", "call", "caffeinate"):
-        k = 0
-        valued = {"-u", "-n", "-i", "-l", "-p", "-d", "-e", "-s", "-a", "-g", "-c"} \
-            if name in ("xargs", "sudo", "nice", "exec", "env") else set()
-        if name == "xargs":
-            valued = {"-i", "-n", "-l", "-p", "-d", "-e", "-s", "-a"}
-        elif name == "env":
-            valued = {"-u", "-c", "-s"}
-        elif name == "sudo":
-            valued = {"-u", "-g", "-p", "-c", "-h"}
-        elif name == "exec":
-            valued = {"-a"}
-        elif name == "nice":
-            valued = {"-n"}
-        while k < len(args):
-            a = args[k]
-            if a.startswith("-"):
-                k += 2 if a.lower() in valued else 1
-                continue
-            if name == "env" and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", a):
-                k += 1
-                continue
-            break
-        if name == "timeout" and k < len(args):
-            k += 1
-        return analyze(args[k:], redirs, dialect, ctx, depth, unwrapped + 1)
-
-    if name == "start" and dialect != "ps":
-        k = 0
-        while k < len(args) and (args[k].startswith("/") or args[k] == ""):
-            k += 1
-        return analyze(args[k:], redirs, dialect, ctx, depth, unwrapped + 1)
-
-    if name in ("start-process", "saps") or (name == "start" and dialect == "ps"):
-        fp, arglist, k = None, [], 0
-        while k < len(args):
-            a, x = args[k], al[k]
-            if is_prefix(x, "-filepath", 2):
-                fp = args[k + 1] if k + 1 < len(args) else None
-                k += 2
-            elif is_prefix(x, "-argumentlist", 2) or x == "-args":
-                if k + 1 < len(args):
-                    arglist.append(args[k + 1])
-                k += 2
-            elif x.startswith("-"):
-                k += 2 if x in ("-verb", "-workingdirectory", "-windowstyle", "-credential",
-                                "-redirectstandardoutput", "-redirectstandarderror",
-                                "-redirectstandardinput") else 1
-            else:
-                if fp is None:
-                    fp = a
-                else:
-                    arglist.append(a)
-                k += 1
-        if fp:
-            extra = [t for part in arglist for t in re.split(r"[,\s]+", part) if t]
-            analyze([fp] + extra, [], dialect, ctx, depth, unwrapped + 1)
         return
 
     if name in ("eval",):
@@ -672,30 +764,14 @@ def analyze(words, redirs, dialect, ctx, depth, unwrapped=0):
             check_script(" ".join(parts), "ps", ctx, depth + 1)
         return
     if name in SHELLS_BASH:
-        for k, a in enumerate(args):
-            if a == "-c" or (a.startswith("-") and not a.startswith("--") and "c" in a[1:]):
-                rest = [x for x in args[k + 1:]]
-                if rest:
-                    check_script(rest[0], "bash", ctx, depth + 1)
-                return
-            if not a.startswith("-"):
-                return  # script file: out of scope
-        return
+        inline, rest = shell_operands(args)
+        if inline and rest:
+            check_script(rest[0], "bash", ctx, depth + 1)
+        return  # script file: out of scope
     if name == "wsl":
-        k = 0
-        while k < len(args):
-            x = al[k]
-            if x in ("-e", "--exec"):
-                return analyze(args[k + 1:], redirs, "bash", ctx, depth + 1)
-            if x == "--":
-                return check_script(" ".join(args[k + 1:]), "bash", ctx, depth + 1)
-            if x in ("-d", "--distribution", "-u", "--user", "--cd"):
-                k += 2
-                continue
-            if x.startswith("-"):
-                k += 1
-                continue
-            return check_script(" ".join(args[k:]), "bash", ctx, depth + 1)
+        k = _wsl_command(args, 0)[0]
+        if k < len(args):
+            check_script(" ".join(args[k:]), "bash", ctx, depth + 1)
         return
     if name in SHELLS_PS:
         k = 0
@@ -791,10 +867,55 @@ def _assign(ctx, name, value):
 
 
 def _resolved(word, ctx):
-    word = _expand(word, ctx)
-    if not _spend(ctx, 40 + len(word) + len(ctx.cwd or "")):  # 40: the fixed cost of a short word
+    # Charged before the word is expanded: 40 is the fixed cost of a short word.
+    if not _spend(ctx, 40 + len(word) + len(ctx.cwd or "")):
         return ""
+    word = _expand(word, ctx)
     return (None if word.startswith("-") else norm_path(word, ctx.cwd)) or _np(word)
+
+
+def _with_braces(words, ctx):
+    """`words` with what bash makes of `{a,b}` in each of them put after it."""
+    if not any("{" in word for word in words):
+        return words
+    out = []
+    for word in words:
+        out.append(word)
+        if "{" not in word or re.search(r"[\s'\"(]", word):
+            continue
+        todo = [word]
+        while todo:
+            w = todo.pop()
+            m = BRACES.search(w)
+            parts = m[1].split(",") if m else []
+            if m and _spend(ctx, len(parts) * (40 + len(w))):
+                todo += [w[:m.start()] + part + w[m.end():] for part in reversed(parts)]
+            elif w != word:
+                out.append(w)
+    return out
+
+
+def _split_path_options(name, args):
+    """`args` with the path in `-o.claude/x` repeated as a word of its own."""
+    if name not in PATH_OPTIONS:
+        return args
+    pattern = re.compile(r"(-[a-zA-Z]*[%s])((?:[a-zA-Z]:)?[.~/\\$].*)" % PATH_OPTIONS[name], re.S)
+    out = []
+    for a in args:
+        m = pattern.fullmatch(a)
+        out += [a, m[1], m[2]] if m else [a]
+    return out
+
+
+def _git_folder(options):
+    """The folder that `git -C` options lead to, as a prefix for relative paths."""
+    parts = []
+    for prev, a in zip(options, options[1:]):
+        if prev == "-C" and a:
+            if ABSOLUTE.match(a):
+                parts = []
+            parts.append(a + "/")
+    return "".join(parts)
 
 
 def _persistent(word, ctx, parent=False):
@@ -862,7 +983,8 @@ def _not_excluded(args):
 
 def _changes_persistent(words, ctx):
     """Whether a command writes, moves or deletes a PERSISTENT path. Unknown commands count as readers."""
-    name, args = norm_name(words[0]), words[1:]
+    name = norm_name(words[0])
+    args = _split_path_options(name, words[1:])
     # A change to one of `folders` changes everything in it; `created` matters only for KILL_FILE.
     targets, folders, created = [], [], []
     if name in COPIERS:
@@ -894,7 +1016,10 @@ def _changes_persistent(words, ctx):
             targets = args[:k] + args[k + 1:] + ["."]
             folders = _not_excluded(targets)
         else:
-            targets = [a for prev, a in zip([""] + args, args) if prev == "--output" or a.startswith("--output=")]
+            outputs = [a.removeprefix("--output=") for prev, a in zip([""] + args, args)
+                       if prev == "--output" or a.startswith("--output=")]
+            folder = _git_folder(args[:k]) if outputs else ""
+            targets = (a if ABSOLUTE.match(a) else folder + a for a in outputs)
     elif name == "tar":
         if "--extract" in args or any("x" in a and re.fullmatch(r"-[a-zA-Z]+", a)
                                       for a in ["-" + "".join(args[:1])] + args):
@@ -920,8 +1045,9 @@ def _changes_persistent(words, ctx):
     elif name == "claude":
         return args[:1] == ["mcp"] and args[1:2] != [] and args[1].startswith(("add", "remove"))
     elif INLINE_CODE.fullmatch(name):
-        code = [a for prev, a in zip(args, args[1:]) if re.fullmatch(r"-[a-zA-Z]*[cep]|--eval", prev)]
-        targets = [a for a in code if CODE_WRITES.search(a)]
+        code = [a for prev, a in zip([""] + args, args) if re.fullmatch(r"-[a-zA-Z]*[cep]|--eval|--print", prev)
+                or re.match(r"-[a-zA-Z]*[cep]|--(?:eval|print)=", a)]
+        targets = [a for a in code if CODE_WRITES.search(a) or CODE_SHELL.search(a) and CODE_SHELL_CHANGES.search(a)]
         created = [a for a in code if re.search(r"touch|mkdir", a, re.I)]
     return (any(_persistent(t, ctx) for t in targets) or any(_persistent(f, ctx, parent=True) for f in folders)
             or any(KILL_FILE.search(_resolved(c, ctx)) for c in created))
@@ -938,7 +1064,7 @@ def _sensitive_flow(cmds, ctx):
             before.words[0]) in DELETERS | MOVERS | CONTENT_WRITERS
         if piped and names & (DELETERS | MOVERS) or joined and any(_persistent(w, ctx) for w in c.words):
             ctx.add("ask", PERSISTENT_REASON)
-        if c.sep == "|" and any(_persistent(w, ctx) for w in c.words[1:]):
+        if c.sep == "|" and any(_persistent(w, ctx) for w in _with_braces(c.words[1:], ctx)):
             piped = True
         elif c.sep not in ("|", "{", "}", "(", ")"):
             piped = False
@@ -960,11 +1086,15 @@ def _only_names_hooks(name, args):
 
 
 def _sensitive(words, redirs, ctx):
+    words = words[:1] + _with_braces(words[1:], ctx)
     name, args = norm_name(words[0]) if words else "", words[1:]
     harmless = _only_names_hooks(name, args)
 
     def hit(w, k=None):
-        lw = w.replace("\\", "/").lower()
+        lw = w.lower()
+        if "claude" not in lw and "github" not in lw:  # every marker has one of them
+            return False
+        lw = _slashes(lw)
         return any(m in lw for m in SENSITIVE_MARKERS) and not (k in harmless and STACK_HOOKS in lw)
     if any(hit(r) for r in redirs):
         ctx.add("ask", "shell redirect writes to Claude settings/hooks/guard/workflow file")
@@ -1237,7 +1367,7 @@ def _file_tool(tool_input, ctx):
     p = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not isinstance(p, str) or not p:
         raise ValueError("missing file path")
-    n = norm_path(p, None) or p.replace("\\", "/").lower()
+    n = norm_path(p, None) or _np(p)
     parts = n.split("/")
     home = _np(HOME)
     if parts[-1] in ("settings.json", "settings.local.json") and ".claude" in parts[:-1]:

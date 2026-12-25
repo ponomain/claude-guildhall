@@ -48,14 +48,19 @@ class SkillGuardTests(unittest.TestCase):
                      "deno run -A .claude/skills/x/run.ts", "uv run --with demo python .claude/skills/x/run.py",
                      "bash < .claude/skills/x/run.sh", "cat .claude/skills/x/run.sh | bash -s -- demo",
                      "python .claude/plugins/../skills/x/run.py",
-                     "node .claude/skills/x/.claude/plugins/run.js", ("node run.js", SKILL_CWD)],
+                     "node .claude/skills/x/.claude/plugins/run.js", ("node run.js", SKILL_CWD),
+                     "timeout -k 5 5 python .claude/skills/x/run.py", "env -S 'python .claude/skills/x/run.py'",
+                     "node --import=.claude/skills/x/a.js app.js", "node --require=./.claude/skills/x/a.js app.js",
+                     "bash --init-file=.claude/skills/x/a.sh"],
             "PowerShell": [r"& '.claude\skills\x\run.ps1'", r". .\.claude\skills\x\run.ps1",
                            r'py -3.12 -I "$env:USERPROFILE\.claude\skills\x\run.py"',
                            r"powershell -ex Bypass -NoProfile -File C:\Users\demo\.claude\skills\x\run.ps1",
                            r'pwsh -Command "python .claude\skills\x\run.py"', "pwsh -EncodedCommand " + ENCODED,
                            r"cmd /c .claude\skills\x\run.bat", r"Set-Location .claude\skills\x; .\run.ps1",
                            r"Start-Process -FilePath node -ArgumentList '.claude\skills\x\run.js'",
-                           r"Get-Content .claude\skills\x\run.ps1 -Raw | iex"],
+                           r"Get-Content .claude\skills\x\run.ps1 -Raw | iex",
+                           r"Start-Job -FilePath .claude\skills\x\run.ps1",
+                           r"Invoke-Command -ComputerName demo -FilePath:.claude\skills\x\run.ps1"],
             "Monitor": ["python .claude/skills/x/watch.py"]}, "skill folder")
 
     def test_installing_a_skill_asks(self):
@@ -75,6 +80,7 @@ class SkillGuardTests(unittest.TestCase):
                      "python ~/.claude/plugins/cache/demo/1.0/skills/x/run.py", "python skills/run.py",
                      "cd .claude/skills/x && python C:/Work/demo/run.py", "echo 'unterminated"],
             "PowerShell": [r"Get-Content .claude\skills\x\run.ps1", r"$t = Get-Content -Raw .claude\skills\x\run.ps1",
+                           r"Start-Job -FilePath tools\a.ps1 -ArgumentList .claude\skills\x\SKILL.md",
                            r"Get-ChildItem .claude\skills | % { $_.Name }", r"$p -like '*.claude\skills\*'",
                            r'$d = "$env:USERPROFILE\.claude\skills"; Get-ChildItem $d',
                            r"& 'C:\Users\demo\.claude\plugins\cache\demo\skills\x\run.ps1'"]})
@@ -85,6 +91,7 @@ class SkillGuardTests(unittest.TestCase):
 
     def test_padded_command_asks_instead_of_timing_out(self):
         self.check("ask", {"Bash": ["npx --foo " * 1000 + "node .claude/skills/x/run.js"]}, "TooLong")
+        self.check("ask", {"Bash": ["sudo " * 40 + "echo x"]}, "too deep")
 
     def test_installed_layout_runs_and_fails_to_a_prompt(self):
         def run(raw):

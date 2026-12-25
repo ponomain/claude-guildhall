@@ -26,6 +26,9 @@ SUBCOMMANDS = {"run", "exec", "x", "dlx"}
 FLAG = re.compile(r"--|-[ABEIOSbdilnqsuvxy]+|-\d[\d.-]*|--[\w-]+=.*|--(?:yes|quiet|silent|no-.*|allow-.*)"
                   r"|//.*")
 PS_OPERATOR = re.compile(r"-[ci]?(?:not)?(?:eq|ne|like|match|contains|in|replace|split|join|is|as|and|or|f)", re.I)
+# Options that load a file before the program; with a space, program_words() already sees the value.
+LOADER = re.compile(r"--(?:import|require|(?:experimental-)?loader|init-file|rcfile)=(.+)")
+PS_JOBS = {"start-job", "sajb", "start-threadjob", "invoke-command", "icm"}
 SKILLS_CLI = re.compile(r"(?:npm:)?(skills|add-skill)(?:@.*)?")
 # Padding a command must end in a prompt, not in a timeout that lets the call through.
 MAX_CANDIDATES = 50
@@ -99,7 +102,7 @@ def connect(gg):
             self.seen, self.work = set(), 0
 
         def add(self, decision, reason):
-            if "EncodedCommand" in reason:  # its other findings are about GitHub and deletes
+            if "EncodedCommand" in reason or "too deep" in reason:  # its other findings are about GitHub and deletes
                 self.ask(reason)
 
         def ask(self, reason):
@@ -158,7 +161,16 @@ def connect(gg):
                 gg.analyze(rest, redirs, "bash", ctx, 1)
         elif INTERPRETER.fullmatch(name):
             programs += [p[0].split(",")[0] for p in program_words(name, args) or []]
+            if not PYTHON.fullmatch(name):
+                programs += [m[1] for m in map(LOADER.fullmatch, args) if m]
             check_stdin(words, redirs, ctx)
+        elif name in PS_JOBS:
+            for prev, a in zip([""] + args, args):
+                option, _, value = a.partition(":")
+                if gg.is_prefix(option.lower(), "-filepath", 2) and value:
+                    programs.append(value)
+                elif gg.is_prefix(prev.lower(), "-filepath", 2) or a.lower().endswith(".ps1") and prev[:1] != "-":
+                    programs.append(a)
         program = next((p for p in programs if ctx.in_skill(p)), None)
         if program:
             where = " (current folder: %s)" % ctx.cwd if not SKILL_DIR.search(gg._np(program)) else ""
