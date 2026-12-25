@@ -10,7 +10,7 @@ Include the version or commit you used, the steps to reproduce, and what is affe
 
 This policy covers the files this repository installs and runs on your machine: the installer (`install.py`), the hooks, the GitHub-write guard, the slash commands, the agents and the skills.
 
-Known limits of the guard are listed in [Where the guard does not protect you](README.md#where-the-guard-does-not-protect-you).
+Known limits of the guard are listed in [docs/limits.md](docs/limits.md).
 
 ## Supported versions
 

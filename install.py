@@ -1,6 +1,6 @@
 """claude-guildhall installer (Windows, Python 3.12+, standard library only, no network).
 
-Order: checks, parts, exclusions, plan, "yes", files, exclude/setup, guard self-check, hooks in
+Order: checks, parts, exclusions, skill settings, plan, "yes", files, exclude/setup, guard self-check,
 settings.json, manifest. A failure after the first file write puts every file back; exclusions stay.
 `onFailure: block` never goes on Edit|Write|NotebookEdit. Behaviour and exit codes: docs/install-common.md.
 """
@@ -89,6 +89,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-exclude", action="store_true", help="there are no client/NDA folders")
     p.add_argument("--on-conflict", choices=("skip", "replace"),
                    help="what to do with files that are not ours (default: skip; replace backs them up)")
+    p.add_argument("--skill-limits", choices=("yes", "no"),
+                   help="with guard: turn off `!` shell lines in skills and commands, and ask before "
+                        "`npx skills` (default: your last answer, else yes)")
     return p
 
 
@@ -112,7 +115,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     args = build_parser().parse_args(argv)
     if args.exclude and args.no_exclude:
         raise ArgError("--exclude and --no-exclude exclude each other")
-    if args.uninstall and (args.parts is not None or args.exclude or args.no_exclude or args.on_conflict):
+    if args.uninstall and (args.parts is not None or args.exclude or args.no_exclude or args.on_conflict
+                           or args.skill_limits):
         raise ArgError("--uninstall takes only --dry-run and --yes")
     if args.parts is not None:
         names = {x.strip() for x in args.parts.split(",") if x.strip()}
@@ -270,6 +274,25 @@ def select_parts(args, manifest, input_fn, out) -> set[str]:
     return resolved
 
 
+def select_skill_limits(args, manifest, parts: set[str], input_fn, out) -> bool | None:
+    """The answer to remember; without the guard part the earlier one is kept and nothing is applied."""
+    previous = manifest.skill_limits if manifest else None
+    if "guard" not in parts:
+        if args.skill_limits:
+            raise ArgError("--skill-limits needs the guard part")
+        return previous
+    if args.skill_limits:
+        return args.skill_limits == "yes"
+    default = True if previous is None else previous
+    if args.yes or (args.dry_run and args.parts is not None):
+        return default
+    out("A skill or custom command can hold `!` lines: shell commands that run while it loads, with no prompt "
+        "and no guard check. Yes turns them off in all your skills and commands, plugins included, and makes "
+        "Claude Code ask before `npx skills`. The cost: your other skills and commands that use `!` lines stop "
+        "running them. The stack's own files use none.")
+    return ask_yes_no(input_fn, out, "Turn off `!` lines and ask before `npx skills`?", default)
+
+
 def _version_text(version) -> str:
     return ".".join(map(str, version)) if version else "unknown"
 
@@ -406,7 +429,7 @@ def _hook_line(h: st.HookEntry) -> str:
 
 
 def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added, already, upgraded, excludes,
-              logging_new, failure_added=(), failure_kept=()) -> None:
+              logging_new, failure_added=(), failure_kept=(), limits: st.SkillLimits | None = None) -> None:
     out(f"Claude folder: {claude}")
     out(f"Parts: {', '.join(sorted(parts)) or '(none)'} + /guildhall")
     for label, items in (("create", p.create), ("update", p.update), ("remove", p.remove)):
@@ -441,6 +464,14 @@ def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added
     for h, value in failure_kept:
         out(f"settings.json: kept your own onFailure value {json.dumps(value)} (this installer would set "
             f"{json.dumps(h.on_failure)}); not changed:\n{_hook_line(h)}")
+    if limits:
+        for verb, items in (("remove", limits.removed), ("add", limits.added)):
+            if items:
+                out(f"settings.json: {verb} {len(items)} skill setting{'' if len(items) == 1 else 's'}:")
+                out("\n".join(f"  {x}" for x in items))
+        if limits.kept is not None:
+            out(f"settings.json: kept your own {st.SKILL_SHELL_KEY} value {json.dumps(limits.kept)}: `!` lines in "
+                "skills and commands still run")
     if "logging" in parts:
         if excludes:
             out("Folders to exclude from logging (written before the hooks are connected):")
@@ -503,7 +534,8 @@ def _restore_settings(path: Path, original: bytes | None) -> None:
         st.write_bytes_atomic(path, original)
 
 
-def execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale, desired, excludes, out) -> int:
+def execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale, desired, excludes, out,
+            limits_answer=None, limits_wanted=None) -> int:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     original = settings_path.read_bytes() if settings_path.exists() else None
     saved = st.backup(settings_path, stamp) if original is not None else None
@@ -527,6 +559,9 @@ def execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale,
         loaded = st.load(settings_path)
         merged, added, already, upgraded = st.merge(loaded, desired)
         merged = st.apply_on_failure(merged, desired)[0]
+        limits = st.apply_skill_limits(merged, limits_wanted or {}, p.previous.settings if p.previous else {})
+        merged = limits.settings
+        new_manifest.skill_limits, new_manifest.settings = limits_answer, limits.owned
         check_guard(merged, desired, claude)  # before anything is connected
         if merged != loaded:
             st.write_atomic(settings_path, merged)  # hooks only after the exclusions
@@ -585,16 +620,21 @@ def uninstall_flow(args, claude, settings_path, current, manifest, input_fn, out
             "A manual install is removed by hand (docs/install-common.md, Rollback).")
         return EXIT_FAIL
     entries = manifest.hook_entries()
-    new_settings = st.remove(current, entries)
-    hooks_change = new_settings != current
+    without_hooks = st.remove(current, entries)
+    limits = st.apply_skill_limits(without_hooks, {}, manifest.settings)
+    new_settings = limits.settings
+    settings_change = new_settings != current
     out(f"Claude folder: {claude}")
     out(f"Files to remove ({len(manifest.files)}; files edited after install are kept):")
     out("\n".join(f"  {d}" for d in sorted(manifest.files)))
     if manifest.backups:
         out("Your earlier copies to put back: " + ", ".join(sorted(manifest.backups)))
-    if hooks_change:
+    if without_hooks != current:
         out(f"settings.json: remove {len(entries)} hook entries:")
         out("\n".join(_hook_line(h) for h in entries))
+    if limits.removed:
+        out("settings.json: remove the skill settings this installer added:")
+        out("\n".join(f"  {x}" for x in limits.removed))
     out(f"Kept: logs, reports and settings of the data folder {claude / 'agent-stack'}.")
     if args.dry_run:
         out("Dry run: nothing was changed.")
@@ -603,9 +643,9 @@ def uninstall_flow(args, claude, settings_path, current, manifest, input_fn, out
         raise Cancelled
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     original = settings_path.read_bytes() if settings_path.exists() else None
-    saved = st.backup(settings_path, stamp) if original is not None and hooks_change else None
+    saved = st.backup(settings_path, stamp) if original is not None and settings_change else None
     try:
-        if hooks_change:  # hooks first: none may point at a removed script
+        if settings_change:  # hooks first: none may point at a removed script
             st.write_atomic(settings_path, new_settings)
         report = plan_mod.uninstall(claude, manifest)
     except BaseException as exc:
@@ -664,17 +704,20 @@ def run(args, input_fn, out) -> int:
         excludes = list(args.exclude)
     if "logging" in parts:
         check_data_dir(args, current, logging_new, excludes, out, claude)
+    limits_answer = select_skill_limits(args, manifest, parts, input_fn, out)
 
     try:
         p = plan_mod.build_plan(REPO, claude, parts, manifest, tokens)
         desired = st.hooks_from_example(example, parts, tokens, on_failure=on_failure_supported(version))
         stale = st.stale_entries(manifest.hook_entries() if manifest else [], desired)
         preview, added, already, upgraded = st.merge(st.remove(current, stale), desired)
-        _, failure_added, failure_kept = st.apply_on_failure(preview, desired)
+        preview, failure_added, failure_kept = st.apply_on_failure(preview, desired)
+        limits_wanted = st.skill_limits_from_example(example) if limits_answer and "guard" in parts else {}
+        limits = st.apply_skill_limits(preview, limits_wanted, manifest.settings if manifest else {})
     except (plan_mod.PlanError, st.SettingsError, mf.ManifestError) as exc:
         raise CheckFailed(str(exc)) from None
     show_plan(out, claude, parts, p, stale, added, already, upgraded, excludes, logging_new,
-              failure_added, failure_kept)
+              failure_added, failure_kept, limits)
     warn_fail_open(parts, version, out)
 
     on_conflict = args.on_conflict
@@ -685,7 +728,8 @@ def run(args, input_fn, out) -> int:
         else:
             on_conflict = "skip"
     changes = (p.create or p.update or p.remove or (p.conflict and on_conflict == "replace") or stale or added
-               or upgraded or failure_added or excludes or manifest is None or set(manifest.parts) != parts)
+               or upgraded or failure_added or excludes or manifest is None or set(manifest.parts) != parts
+               or limits.added or limits.removed or limits_answer != manifest.skill_limits)
     if not changes:
         out("Nothing to change.")
         return EXIT_OK
@@ -694,7 +738,8 @@ def run(args, input_fn, out) -> int:
         return EXIT_OK
     if not args.yes and _ask(input_fn, "Type yes to apply these changes: ").strip().lower() != "yes":
         raise Cancelled
-    return execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale, desired, excludes, out)
+    return execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale, desired, excludes, out,
+                   limits_answer, limits_wanted)
 
 
 def main(argv: list[str], input_fn=input, out=print) -> int:

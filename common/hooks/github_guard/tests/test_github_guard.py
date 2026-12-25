@@ -490,6 +490,150 @@ class TestFileTools(unittest.TestCase):
         self.assertIsNone(bash("cat ~/.claude/settings.json"))
 
 
+class TestPersistentPaths(unittest.TestCase):
+    """The stack's own files and the places Claude Code loads agents, skills, commands and MCP servers from."""
+    HOOKS = "~/.claude/agent-stack/hooks"
+    ASK_BASH = [
+        "rm ~/.claude/agent-stack/hooks/skill_guard.py",
+        "rm -f .claude/agent-stack/hooks/github_guard/github_guard.py",
+        "echo D:/x > ~/.claude/agent-stack/data-dir.txt",
+        "echo x >> .claude/agents/x.md",
+        "cp evil.md .claude/agents/",
+        "cp -t .claude/commands evil.md",
+        "cp -r template/.claude .",
+        "cp /tmp/x/.mcp.json ./",
+        "cp -r agents ~/.claude",
+        "mv ~/.claude/agent-stack /tmp/x",
+        "mv template/.claude .",
+        "cat x.md | tee .claude/skills/x/SKILL.md",
+        "sed -i s/a/b/ .claude/skills/x/SKILL.md",
+        "cd .claude/agents && rm x.md",
+        "D=~/.claude/agents; rm $D/x.md",
+        "for f in .claude/agents/*; do rm $f; done",
+        "find .claude/agents -name '*.md' -delete",
+        "find ~/.claude/skills -type f -exec rm {} +",
+        "ls .claude/agents/*.md | xargs rm",
+        "curl -sLo .claude/commands/x.md https://example.com/x",
+        "tar -xzf x.tgz -C .claude/skills",
+        "git clone https://example.com/x .claude/skills/x",
+        "git checkout HEAD~1 -- .claude/agents/x.md",
+        "git -C ~/.claude/skills/x pull",
+        "python -c \"open('.claude/agents/x.md', 'w').write('x')\"",
+        "claude mcp add demo -- npx demo",
+        "bash -c 'rm ~/.claude.json'",
+        "ln -s /tmp/x .claude/skills/x",
+    ]
+    ASK_PS = [
+        r"Remove-Item C:\Users\demo\.claude\agent-stack\hooks\skill_guard.py",
+        r"Set-Content -Path .mcp.json -Value '{}'",
+        r"'x' | Out-File $HOME\.claude\agents\x.md",
+        r"Copy-Item x.md -Destination .claude\agents -Force",
+        r"New-Item -ItemType Junction -Path .claude\skills\x -Target C:\x",
+        r"$p = Join-Path $HOME '.claude\agents\x.md'; Set-Content $p 'x'",
+        r"Remove-Item (Join-Path $HOME '.claude\agents\x.md')",
+        r"Get-ChildItem .claude\agents | Where-Object { $_.Length -gt 1 } | Remove-Item",
+        r"Invoke-WebRequest https://example.com/x -OutFile .claude\commands\x.md",
+        r"Rename-Item $env:USERPROFILE\.claude.json x.json",
+        r"cmd /c del .claude\agents\x.md",
+    ]
+    ALLOW_BASH = [
+        "'C:/Python312/python.exe' -I 'C:/Users/demo/.claude/agent-stack/hooks/state_tool.py' set jvm x 'Goal' "
+        "--from-inbox 0123456789abcdef.txt",
+        "py -3.12 -I %s/agent_stack_cli.py exclude add 'D:/work/client-a'" % HOOKS,
+        "py -3.12 -I %s/usage_report.py --summary | tail -5" % HOOKS,
+        "python -I %s/github_guard/github_guard.py < payload.json" % HOOKS,
+        "python -c 'import pathlib; print(pathlib.Path.home())'",
+        "python -c \"print(open('.claude/agents/x.md').read())\"",
+        "cat .claude/agents/x.md > notes.txt",
+        "wc -l < .mcp.json",
+        "ls -la ~/.claude/skills | head",
+        "find .claude/agents -name '*.md' -exec grep -l x {} +",
+        "sed -n 1,20p .claude/agents/x.md",
+        "cp ~/.claude/agents/x.md backup/x.md",
+        "tar -czf backup.tgz .claude/skills",
+        "curl -s https://example.com/.claude/agents/x.md",
+        "git status .claude/agents",
+        "git diff %s/github_guard/github_guard.py" % HOOKS,
+        "git log -- .mcp.json",
+        "git add .claude/agents/x.md .mcp.json",
+        "git commit -m 'rm .claude/agents/x.md'",
+        "cd .claude/skills/x && rm ../../../build/a.txt",
+        "python .claude/skills/x/run.py",
+        "npx prettier --check .claude/skills/x/run.js",
+        "claude mcp list",
+        "rm .claude/worktrees/x/app.py .claude/agents-old/x.md .mcp.json.example",
+    ]
+    ALLOW_PS = [
+        r"Get-Content .claude\agents\x.md | Set-Content backup.md",
+        r"Get-ChildItem .claude\skills -Recurse | Select-Object Name",
+        r"if (Test-Path .claude\agents) { Remove-Item build\x.txt }",
+        r"Set-Content notes.md 'agents live in .claude/agents'",
+        r"Copy-Item .claude\agents\x.md D:\backup",
+    ]
+
+    def test_shell(self):
+        for want, run, commands in [("ask", bash, self.ASK_BASH), ("ask", ps, self.ASK_PS),
+                                    (None, bash, self.ALLOW_BASH), (None, ps, self.ALLOW_PS)]:
+            for c in commands:
+                with self.subTest(c=c):
+                    self.assertEqual(run(c), want)
+
+    def check(self, want, commands):
+        for c in commands:
+            with self.subTest(c=c):
+                self.assertEqual((ps if "\\" in c else bash)(c), want)
+
+    def test_installed_guard_named_by_a_command_that_can_write_it(self):
+        guard = self.HOOKS + "/github_guard/github_guard.py"
+        self.check("ask", [
+            "git diff --output=" + guard,
+            "git log -p --output " + guard,
+            "git -c diff.external='rm %s' diff" % guard,
+            "python -c \"import os; os.system('del %s')\"" % guard,
+            "python -Ic \"import pathlib; pathlib.Path('%s').touch()\"" % guard,
+            "python - %s < x.py" % guard,
+        ])
+
+    def test_whole_claude_folder(self):
+        self.check("ask", [
+            "git checkout main -- .claude", "git restore .claude/", "git rm -r .claude", "git clean -fdx .claude",
+            "cd .claude && git checkout -- .",
+            "find .claude -name '*.md' -delete", "find .claude -type f -exec rm {} +",
+            "unzip x.zip -d ~/.claude", "tar -xzf x.tgz -C ~/.claude", "tar -xzf x.tgz --directory=.claude",
+            r"Expand-Archive x.zip -DestinationPath $HOME\.claude",
+            r"robocopy template $HOME\.claude /E", r"robocopy .claude D:\b /E /MOVE",
+            "cp -r template/* ~/.claude/", "cp -r template/. ~/.claude", "cp -r t/{agents,skills} ~/.claude",
+            "cp -rt ~/.claude agents", "cp -r hooks ~/.claude/agent-stack", "rsync -at template/ .claude",
+            "D=~/.claude; cp -r agents $D", "for d in x agents; do cp -r $d ~/.claude; done",
+        ])
+        self.check(None, [
+            "ls .claude", "find .claude -exec grep -l x {} +", "git diff main -- .claude", "tar -czf b.tgz .claude",
+            r"robocopy .claude D:\backup /E", r"robocopy app D:\backup /MIR /XD .claude", "cp -r .claude backup",
+            "cp notes/*.md .claude/", "git checkout -- .claude/STATE.md", "git clean -fdx -e .claude",
+            "find . -name '*.pyc' -not -path './.claude/*' -delete", "unzip x.zip -d .claude/plans",
+        ])
+
+    def test_creating_the_file_that_stops_logging(self):
+        self.check("ask", [
+            "touch ~/.claude/agent-stack/OFF", "cd ~/.claude/agent-stack && touch OFF",
+            "mkdir ~/.claude/agent-stack/OFF", "cp OFF ~/.claude/agent-stack/",
+            r"New-Item -Path $HOME\.claude\agent-stack -Name OFF",
+            "python -c \"import pathlib; pathlib.Path('C:/Users/demo/.claude/agent-stack/OFF').touch()\"",
+        ])
+        self.check(None, ["touch OFF", "touch .claude/agents/x.md", "mkdir -p .claude/skills/x"])
+
+    def test_file_tools(self):
+        for want, path in [("ask", r"C:\Users\demo\.claude\agents\x.md"), ("ask", r"C:\Work\Beta\.claude\skills\x\SKILL.md"),
+                           ("ask", r"C:\Work\Beta\.claude\commands\x.md"), ("ask", r"C:\Work\Beta\.mcp.json"),
+                           ("ask", os.path.join(HOME, ".claude.json")),
+                           ("ask", os.path.join(HOME, ".claude", "agent-stack", "data-dir.txt")),
+                           (None, os.path.join(HOME, ".claude", "agent-stack", "state", "inbox", "0123456789abcdef.txt")),
+                           (None, os.path.join(HOME, ".claude", "agent-stack", "usage", "advice", "decisions.md")),
+                           (None, r"C:\Work\Beta\skills\x\SKILL.md")]:
+            with self.subTest(path=path):
+                self.assertEqual(tool("Write", {"file_path": path}), want)
+
+
 class TestRobustness(unittest.TestCase):
     def test_unparseable_mention_asks(self):
         self.assertEqual(bash('git push "unterminated'), "ask")
@@ -571,6 +715,28 @@ class TestProcess(unittest.TestCase):
                                      "tool_input": {"command": cmd}}).encode())
         self.assertEqual(p.returncode, 0)
         self.assertLess(dt, 1.5)
+
+    def test_padding_cannot_run_out_the_hook_timeout(self):
+        folder = "/" + "d" * 60_000
+        for want, cmd in [(None, "tar -" + "x" * 100_000 + "1"),
+                          (None, "sed '-" + "i" * 100_000 + "\n'"),
+                          ("ask", "cp " + "a " * 40_000 + folder + "/.claude"),
+                          ("ask", "cd " + folder + "; " + "rm a; " * 38_000),
+                          ("deny", "a=" + "x" * 4000 + "; rm " + "$a$a$a$a$a$a$a$a " * 17_000 + "; rm -rf ~")]:
+            with self.subTest(cmd=cmd[:12]):
+                self.check_fast(cmd, want)
+
+    def check_fast(self, cmd, want):
+        p, dt = run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": CWD}).encode())
+        self.assertEqual(self._decision(p)[0] if p.stdout.strip() else None, want)
+        self.assertLess(dt, 5)
+
+    def test_long_chain_answers_in_time_and_keeps_the_hard_block(self):
+        for chain in ["cd a; " * 45_000, "cd /" + "a/" * 30_000 + "; " + "rm -r a; " * 25_000, "sudo " * 55_000 + "; ",
+                      "rm -r a" + "/*" * 140_000 + "; ", "cmd /c " * 7 + "echo " + "a " * 120_000 + "; "]:
+            with self.subTest(chain=chain[:12]):
+                self.check_fast(chain + "rm -rf ~", "deny")
+        self.check_fast("cd a; " * 45_000, "ask")
 
 
 if __name__ == "__main__":

@@ -89,7 +89,7 @@ class InstallTests(CliTestCase):
                 self.assertEqual(before, tree(self.claude))
 
     def test_interactive_install_with_yes(self):
-        answers = Answers("n", "n", "", "", "", "", "", "y", "D:/work/client-a", "", "yes")
+        answers = Answers("n", "n", "", "", "", "", "", "y", "D:/work/client-a", "", "", "yes")
         self.assertEqual(0, self.run_main(answers=answers), self.output())
         excludes = (self.claude / "agent-stack" / "ai-log-exclude.txt").read_text(encoding="utf-8")
         self.assertIn("client-a", excludes)
@@ -373,7 +373,7 @@ class InstallTests(CliTestCase):
         self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
         self.assertEqual(3, self.run_main("--parts", "guard", answers=Answers("n")))
         self.assertEqual(before, tree(self.claude))
-        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("y", "yes")), self.output())
+        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("y", "", "yes")), self.output())
         self.assertIn("ai-log-response.ps1", json.dumps(st.load(self.settings_path)), "never removed by the installer")
         exec_legacy = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "C:/x/pwsh.exe",
                                                       "args": ["-File", "C:/x/ai-log-prompt.ps1"]}]}]}}
@@ -448,6 +448,70 @@ class InstallTests(CliTestCase):
         self.assertEqual(["agents/git-repo-maintainer.md"], left)
         self.assertIn("ai-log", self.output())
         self.assertEqual(1, self.run_main("--uninstall", "--yes"), "nothing left to uninstall")
+
+
+class SkillLimitsTests(CliTestCase):
+    KEY = st.SKILL_SHELL_KEY
+    RULES = ["Bash(npx skills*)", "Bash(npx -y skills*)", "PowerShell(npx skills*)", "PowerShell(npx -y skills*)"]
+
+    def current(self):
+        data = st.load(self.settings_path)
+        return data.get(self.KEY), data.get("permissions", {}).get("ask")
+
+    def test_added_values_only_and_removed_exactly(self):
+        for before, want in [
+            ({"model": "opus"}, (True, self.RULES)),
+            ({"permissions": {"allow": ["Bash(ls *)"], "ask": ["Bash(rm *)", self.RULES[1]]}},
+             (True, ["Bash(rm *)", self.RULES[1], self.RULES[0], *self.RULES[2:]])),
+            ({self.KEY: True, "permissions": {"ask": self.RULES}}, (True, self.RULES)),
+            ({self.KEY: False}, (False, self.RULES)),
+        ]:
+            for undo in (["--uninstall", "--yes"], ["--yes", "--parts", "guard", "--skill-limits", "no"],
+                         ["--yes", "--parts", "jvm"]):
+                with self.subTest(before=before, undo=undo):
+                    self.write_settings(before)
+                    self.lines.clear()
+                    self.assertEqual(0, self.run_main("--yes", "--parts", "guard", "--skill-limits", "yes"), self.output())
+                    self.assertEqual(want, self.current())
+                    self.assertEqual(before.get(self.KEY) is False, "kept your own" in self.output())
+                    self.assertEqual(0, self.run_main(*undo), self.output())
+                    data = st.load(self.settings_path)
+                    data.pop("hooks", None)
+                    self.assertEqual(before, data)
+
+    def test_answer_is_shown_confirmed_and_remembered(self):
+        for answer, want in (("", (True, self.RULES)), ("n", (None, None))):
+            with self.subTest(answer=answer):
+                self.write_settings({})
+                self.assertEqual(3, self.run_main("--parts", "guard", answers=Answers(answer, "no")))
+                self.assertEqual((None, None), self.current(), "nothing without the final yes")
+                self.assertEqual(want[0] is True, f"{self.KEY}: true" in self.output())
+                self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers(answer, "yes")), self.output())
+                self.assertEqual(want, self.current())
+                before = tree(self.claude)
+                for argv, answers in ((["--yes"], None), (["--parts", "guard"], Answers(""))):
+                    self.lines.clear()
+                    self.assertEqual(0, self.run_main(*argv, answers=answers), self.output())
+                    self.assertIn("Nothing to change", self.output())
+                self.assertEqual(before, tree(self.claude))
+                self.assertEqual(0, self.run_main("--uninstall", "--yes"))
+                self.lines.clear()
+
+    def test_install_from_before_the_question_gets_it(self):
+        self.assertEqual(0, self.run_main("--yes", "--parts", "guard", "--skill-limits", "no"), self.output())
+        path = self.claude / "agent-stack" / "install-manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        del manifest["skill_limits"], manifest["settings"]
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("", "yes")), self.output())
+        self.assertEqual((True, self.RULES), self.current())
+
+    def test_malformed_permissions_stop_before_any_change(self):
+        self.write_settings({"permissions": {"ask": "Bash"}})
+        before = tree(self.claude)
+        self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
+        self.assertEqual(2, self.run_main("--yes", "--parts", "jvm", "--skill-limits", "yes"), "needs guard")
+        self.assertEqual(before, tree(self.claude))
 
 
 class CyrillicHomeTests(CliTestCase):

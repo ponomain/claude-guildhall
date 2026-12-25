@@ -14,10 +14,12 @@ You need:
 Read [what gets logged](#what-gets-logged) first, then run in PowerShell:
 
 ```powershell
-git clone https://github.com/ponomain/claude-guildhall; py claude-guildhall\install.py
+git clone --branch v0.3.0 https://github.com/ponomain/claude-guildhall; py claude-guildhall\install.py
 ```
 
-The installer asks which parts you want and, with `logging`, which client or NDA folders must never be logged. It shows the plan and applies it only after you type `yes`. Keep the cloned folder: you need it to update and uninstall.
+`v0.3.0` is a release tag, so you run a released version and not whatever is on `main` today. Tags here are not signed, and whoever controls the repository can move one.
+
+The installer asks which parts you want and, with `logging`, which client or NDA folders must never be logged. With `guard` it also asks whether to turn off [shell lines in skills](docs/install-common.md#skill-settings). It shows the plan and applies it only after you type `yes`. Keep the cloned folder: you need it to update and uninstall.
 
 | Part | What you get | Default |
 |---|---|---|
@@ -26,7 +28,7 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 | `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai` and `web`; no hooks | no |
 | `web` | 2 agents and 1 skill (`ai-app-security`) for JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls; no hooks | no |
 | `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review`, a weekly review reminder (`/review-reminder off` stops it) | yes |
-| `guard` | checks on GitHub writes and destructive commands; asks before a command runs a file from a skill folder or installs a skill; subagents must explain their commands | yes |
+| `guard` | checks on GitHub writes and destructive commands; asks before a command runs a file from a skill folder or installs a skill, and before changes to agents, skills, commands and the stack's own hooks; subagents must explain their commands | yes |
 | `tokens` | token report per session, `/token-review`; adds `logging` | no |
 
 `jvm`, `local-ai`, `llm-app` and `web` also install `/commit` and one shared agent, `prompt-engineer`, which writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, agent definitions).
@@ -42,7 +44,7 @@ The stack's commands name each subagent before launching it and wait for your ye
 ## What changes on your computer
 
 - Files are added to your user-level `.claude` folder, so the agents and skills appear in every Claude Code session.
-- `logging`, `guard` and `tokens` add hooks to `settings.json`, after backing it up. `CLAUDE.md` is never edited.
+- `logging`, `guard` and `tokens` add hooks to `settings.json`, after backing it up. With `guard` and your yes, two settings are added too, and your other skills and commands that use `!` shell lines stop running them. `CLAUDE.md` is never edited.
 - In a project, `/jvm` and `/local-ai` add agents' proposed lines to `STATE.md` or `HANDOFF.md` only after your yes, and create a missing one only if you also agree to a new file ([details](docs/workflows.md)). They commit nothing.
 - `/commit` shows your changes and proposes the files and message. It commits only after your yes and never pushes.
 - A same-named file of yours is kept unless you choose to replace it; then your copy goes to `agent-stack\backup\`.
@@ -62,20 +64,23 @@ Details and all privacy commands: [docs/privacy.md](docs/privacy.md).
 
 ## Where the guard does not protect you
 
-- It is not a sandbox: script files, other programming languages and `git`/`gh` aliases are not inspected ([limits](common/hooks/github_guard/README.md)).
-- If the guard crashes or times out, file edits still go through.
-- If its script file goes missing, shell commands and file edits are all blocked until you edit `settings.json` by hand ([Rollback](docs/install-common.md#12-rollback)).
-- The skill-folder check misses a script copied elsewhere first, does not cover plugin folders, and lets the command through if its own script crashes or times out ([limits](docs/hook-schema.md#6-skill-guard-skill_guardpy-pretooluse)).
-- The check of subagent explanations does not verify that they are true.
-- A global hook of your own that logs prompts into any repository with a marker line can write them into a client repository: the stack never creates that marker in commercial mode but cannot turn off your hooks, so check the `hooks` section of `settings.json` before working on client code.
-- Agents stop and ask more often than the guard requires: `local-ai-app-repo-maintainer` needs your approval for each commit separately, and every GitHub write (push, PR and issue actions, releases, workflow files, repository settings) needs your approval for that action.
+The guard is not a sandbox: it catches common dangerous commands, not every one. What can still go wrong, and what to do about it: [docs/limits.md](docs/limits.md).
 
 ## Update or uninstall
 
+Run these in the folder that contains `claude-guildhall`. To update, use the tag of the release you want from the [releases page](https://github.com/ponomain/claude-guildhall/releases) in place of `v0.3.0`:
+
 ```powershell
-git -C claude-guildhall pull; py claude-guildhall\install.py   # update
-py claude-guildhall\install.py --dry-run                       # show the plan, change nothing
-py claude-guildhall\install.py --uninstall                     # list what goes, then ask for yes
+git -C claude-guildhall fetch --tags
+git -C claude-guildhall checkout v0.3.0
+py claude-guildhall\install.py
+```
+
+If `git` reports an error, fix it before you run the installer, or it installs the old version again.
+
+```powershell
+py claude-guildhall\install.py --dry-run     # show the plan, change nothing
+py claude-guildhall\install.py --uninstall   # list what goes, then ask for yes
 ```
 
 Answering no to an installed part removes it. Uninstall keeps your logs, reports, exclude list and the files you edited; restart every open Claude Code session afterwards.

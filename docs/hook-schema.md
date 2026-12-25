@@ -147,7 +147,7 @@ Registered with matcher `Bash|PowerShell|Monitor`, timeout 10 s. It asks you bef
 - runs a file under a `skills` folder of `.claude`, `.agents`, `.cursor`, `.codex` or `.opencode`: through an interpreter, a shell or a runner such as `npx tsx`, directly, dot-sourced, piped into a shell, or by a relative path after `cd` into such a folder;
 - installs skills with the `skills` CLI (`add`, `install`, their short forms `a` and `i`, and the older package name `add-skill`), directly or through `npx`, `npm exec`, `pnpm`, `yarn` or `bunx`.
 
-Reading, listing and editing those files is silent, and so is everything under `.claude/plugins`.
+Reading, listing and editing those files is silent here, and so is everything under `.claude/plugins`. Changes under `.claude/skills` are asked about by `github_guard` ([protected paths](../common/hooks/github_guard/README.md#protected-paths)).
 
 Stdin fields read: `hook_event_name`, `tool_name`, `cwd`, `tool_input.command`. Output is nothing, or:
 
@@ -165,6 +165,7 @@ Where it does not protect. It is not a sandbox: it reads the command text, not t
 - A path held in a variable set earlier (`S=.claude/skills/x; python $S/run.py`). An unknown variable before a visible `.claude/skills/` is recognised.
 - File content that is read and then evaluated, such as `iex (Get-Content ...)` or `eval "$(cat ...)"`, and inline code (`python -c`) that opens the file.
 - Plugin folders, and skill folders in other places.
-- `skills update`, `sync`, `migrate` and `use`, and skills installed by `git clone` or by copying files.
+- `skills update`, `sync`, `migrate` and `use`, and skills installed by `git clone` or by copying files (`github_guard` asks when the target is `.claude/skills`).
+- `!` shell lines, which Claude Code runs while a skill or custom command loads: no `PreToolUse` hook fires for them. The setting `disableSkillShellExecution` (Claude Code 2.1.91 or later) stops them: [skill settings](install-common.md#skill-settings).
 
 It can also ask when nothing runs: a quoted path to a script inside a PowerShell array or assignment looks like a call.

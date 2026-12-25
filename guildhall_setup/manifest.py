@@ -1,8 +1,8 @@
 """The install manifest: `<CLAUDE_HOME>/agent-stack/install-manifest.json`.
 
-It lists the installed parts, each file with the SHA-256 of what was written, the owned hook entries
-and backups; update and uninstall touch only what it lists. Because uninstall deletes those files,
-`load` refuses a path outside the installer's folders and a backup outside `agent-stack/backup/`.
+It lists the installed parts, each file with the SHA-256 of what was written, the owned hook entries,
+backups, and the answer about the skill settings with the values it added; update and uninstall touch
+only what it lists. Because uninstall deletes those files, `load` refuses a path outside the installer's folders and a backup outside `agent-stack/backup/`.
 """
 from __future__ import annotations
 
@@ -32,6 +32,8 @@ class Manifest:
     files: dict[str, str] = field(default_factory=dict)
     hooks: list[dict] = field(default_factory=list)
     backups: dict[str, str] = field(default_factory=dict)
+    skill_limits: bool | None = None  # None: never asked
+    settings: dict = field(default_factory=dict)  # `owned` of settings.apply_skill_limits
 
     def hook_entries(self) -> list[HookEntry]:
         return [HookEntry.from_dict(h) for h in self.hooks]
@@ -67,6 +69,9 @@ def validate(m: Manifest) -> None:
     for dest, rel in m.backups.items():
         check_dest(dest)
         _check_backup(rel)
+    if (m.skill_limits not in (None, True, False) or not isinstance(m.settings, dict)
+            or not isinstance(m.settings.get("ask", []), list)):
+        raise ManifestError("bad skill settings record")
     try:
         m.hook_entries()
     except SettingsError as exc:
@@ -84,7 +89,8 @@ def load(claude_home: Path) -> Manifest | None:
     try:
         data = json.loads(raw.decode("utf-8-sig"))
         m = Manifest(int(data["version"]), [str(p) for p in data["parts"]], dict(data["files"]),
-                     list(data["hooks"]), dict(data["backups"]))
+                     list(data["hooks"]), dict(data["backups"]),
+                     data.get("skill_limits"), data.get("settings", {}))
     except (UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
         raise ManifestError(f"the manifest is damaged ({type(exc).__name__})") from None
     validate(m)

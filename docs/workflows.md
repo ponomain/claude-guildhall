@@ -334,12 +334,14 @@ You can give a period, such as `/retro-review 7d`. The main session runs the dig
 
 ## Control gates
 
-A hook is code that Claude Code runs around a tool call. An instruction is text the model is told to follow, and a model can fail to follow it. Hook gates apply only if the hook is installed and connected.
+A hook is code that Claude Code runs around a tool call. An instruction is text the model is told to follow, and a model can fail to follow it. Hook gates apply only if the hook is installed and connected. A setting is a rule Claude Code itself applies.
 
 | Gate | Enforced by | Scope and limits |
 |---|---|---|
 | Approval for GitHub writes | **Hook** (`github_guard`), plus instructions | The hook forces a permission prompt for recognized writes and blocks force pushes and similar. It is not a sandbox: it does not inspect script files, `git` or `gh` aliases, or writes made from other languages. See [its limits](../common/hooks/github_guard/README.md). |
 | Approval before skill files run or a skill is installed | **Hook** (`skill_guard`), partial | Asks before a shell command runs a file from a skill folder or installs a skill with the `skills` CLI. Plugin folders are not covered, and it is not a sandbox. See [its limits](hook-schema.md#6-skill-guard-skill_guardpy-pretooluse). |
+| Approval before agents, skills, commands, MCP server lists or the stack's own files change | **Hook** (`github_guard`), partial | Asks before file edits and recognized shell commands. A script or another program can still change them. See [the paths and limits](../common/hooks/github_guard/README.md#protected-paths). |
+| No `!` shell lines from skills and commands | **Setting** (`disableSkillShellExecution`), optional | Added by the installer with `guard` if you agree. Skills bundled with Claude Code are not affected, and a project's `settings.local.json` can turn the lines on again. See [skill settings](install-common.md#skill-settings). |
 | Announce every agent launch and wait for yes | **Instruction only** | Written in `DELEGATION.md`, the stack commands and an optional `CLAUDE.md` block. No hook checks agent launches. |
 | Approval of each commit | **Instruction only** | `github_guard` does not gate a local `git commit`. |
 | Approval of build-file and dependency changes | **Instruction only** | Part of the agent definitions and common rules. |

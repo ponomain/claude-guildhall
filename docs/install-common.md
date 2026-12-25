@@ -4,7 +4,7 @@ Nothing here runs automatically. You run every command yourself, one at a time, 
 
 This is the manual path. `install.py` in the repository root automates most of it (see [The installer](#the-installer-installpy)); use one of the two. `py install.py --uninstall` removes only what the installer installed; for a manual install use Step 12.
 
-Placeholders: `<CLAUDE_HOME>` = your user-level `.claude` folder (`$env:USERPROFILE\.claude`); `<STACK_DIR>` = the downloaded repository folder; `<PY>` = full path to a Python 3.12 `python.exe`; `<HOOKS_DIR>` = `<CLAUDE_HOME>/agent-stack/hooks`; `<DELEGATION>` = `<CLAUDE_HOME>/agent-stack/DELEGATION.md` (the launch rules, copied into the data folder `<DATA_DIR>` in Step 6); `<COMMANDS_DIR>` = `<CLAUDE_HOME>/commands`, without a trailing slash.
+Placeholders: `<CLAUDE_HOME>` = your user-level `.claude` folder (`$env:USERPROFILE\.claude`); `<STACK_DIR>` = the repository folder, cloned from a release tag ([README, Install](../README.md#install)); `<PY>` = full path to a Python 3.12 `python.exe`; `<HOOKS_DIR>` = `<CLAUDE_HOME>/agent-stack/hooks`; `<DELEGATION>` = `<CLAUDE_HOME>/agent-stack/DELEGATION.md` (the launch rules, copied into the data folder `<DATA_DIR>` in Step 6); `<COMMANDS_DIR>` = `<CLAUDE_HOME>/commands`, without a trailing slash.
 
 **Forward slashes everywhere you substitute `<PY>`, `<HOOKS_DIR>`, `<DELEGATION>` or `<COMMANDS_DIR>`** (installed commands, agent, `settings.json`), e.g. `C:/Users/you/AppData/Local/Programs/Python/Python312/python.exe` and `C:/Users/you/.claude/agent-stack/hooks`. No quotes inside the values and no `'` in the paths. Backslashes break in Git Bash and in YAML double-quoted strings. Spaces are fine: the commands and the agent wrap the tokens in single quotes, and the `settings.json` hooks pass each path as its own `args` element (exec form, Step 8). When you run a tool by hand:
 
@@ -20,10 +20,10 @@ What it does with your choice and your files:
 - `/guildhall` is installed with every selection. `jvm`, `local-ai`, `llm-app` and `web` add no hooks, and `tokens` adds `logging`.
 - On a later run your previous choice is the default. Answering no to an installed part removes its hooks and files, except files you edited.
 - A same-named file that the installer did not write, or that you edited after install, is kept unless you choose to replace it. A replaced file is first copied to `agent-stack\backup\`.
-- `--dry-run` asks which parts, shows the plan and changes nothing.
-- `--uninstall` lists what it will remove and asks for `yes`. It removes the hook entries first (including the older one-string form), then the installed files you have not edited, and puts back copies it replaced.
+- `--dry-run` asks the same questions about parts and skill settings (with `--parts` it asks nothing), shows the plan and changes nothing.
+- `--uninstall` lists what it will remove and asks for `yes`. It removes the hook entries first (including the older one-string form) and the skill settings it added, then the installed files you have not edited, and puts back copies it replaced.
 - Folders left empty by a removal are deleted, except `agents`, `skills`, `commands` and `agent-stack` themselves. Logs, reports and other data under `agent-stack\` are never removed, and nothing is written through a link or junction below `.claude`.
-- In `settings.json` it adds its own hook entries and nothing else. An older one-string entry of this stack is converted in place to the exec form, keeping its matcher, timeout and other keys, and any further copy of it is dropped. A `settings.json` of unexpected shape, or one that is a link, is refused before any change.
+- In `settings.json` it adds its own hook entries and, with `guard` and your yes, the [skill settings](#skill-settings), nothing else. An older one-string entry of this stack is converted in place to the exec form, keeping its matcher, timeout and other keys, and any further copy of it is dropped. A `settings.json` of unexpected shape, or one that is a link, is refused before any change.
 
 To install without questions, run this in the repository folder. `--no-exclude` states that you have no client or NDA folders.
 
@@ -31,7 +31,20 @@ To install without questions, run this in the repository folder. `--no-exclude` 
 py install.py --yes --parts logging,guard --no-exclude
 ```
 
-With `logging`, `--yes` needs `--no-exclude` or `--exclude PATH` (repeatable). On a first run without `--parts` it installs `logging` and `guard`, and `--on-conflict replace` replaces the files it would otherwise keep.
+With `logging`, `--yes` needs `--no-exclude` or `--exclude PATH` (repeatable). On a first run without `--parts` it installs `logging` and `guard`, and `--on-conflict replace` replaces the files it would otherwise keep. `--skill-limits yes|no` answers the question about the skill settings; without it `--yes` uses your last answer, or yes the first time.
+
+### Skill settings
+
+With `guard` the installer asks one question, default yes, and adds to `settings.json`:
+
+- `"disableSkillShellExecution": true`. A skill or custom command can hold `!` lines, shell commands that run while it loads, with no permission prompt and no `PreToolUse` hook. With the setting Claude Code (2.1.91 or later) puts a placeholder in their place. This covers all your skills and commands, plugins included, so those that need the output of such lines stop working as intended. The stack's own files use none.
+- `permissions.ask` rules `Bash(npx skills*)`, `Bash(npx -y skills*)`, `PowerShell(npx skills*)` and `PowerShell(npx -y skills*)`: a prompt before the `skills` installer runs, even if the skill guard fails. Other runners (`pnpm dlx`, `bunx`) and other spellings are left to the skill guard.
+
+Values you already have stay as they are: your own `disableSkillShellExecution: false` is reported and kept, and your `permissions` rules are not changed or repeated. Answering no later, dropping `guard` or uninstalling removes only what the installer added.
+
+The setting does not cover skills bundled with Claude Code. A project's `.claude\settings.local.json` can set it back to `false`, and before Claude Code 2.1.353 so can its `.claude\settings.json`.
+
+### Exit codes and checks
 
 Exit codes: 0 done, 1 a check failed or an error, 2 bad arguments, 3 cancelled.
 
@@ -194,7 +207,7 @@ Open `<STACK_DIR>\common\settings.example.json` and your `<CLAUDE_HOME>\settings
 
 If your `settings.json` already has entries for these scripts in the older one-string form (`"command": "\"<PY>\" -I \"<HOOKS_DIR>/agent_log.py\" prompt"`, without `args`), replace each one with its exec-form entry from the example instead of adding a second one: the older form runs through a shell and fails where Claude Code uses PowerShell. `install.py` makes this replacement itself.
 
-The guard (`github_guard`) forces a permission prompt for GitHub writes and for edits of settings, hooks and workflow files, and blocks force pushes and recursive deletes of protected folders, so expect more prompts. What it asks about, blocks and misses: [its README](../common/hooks/github_guard/README.md).
+The guard (`github_guard`) forces a permission prompt for GitHub writes and for changes to settings, hooks, workflow files, agents, skills, commands and MCP server lists, and blocks force pushes and recursive deletes of protected folders, so expect more prompts. What it asks about, blocks and misses: [its README](../common/hooks/github_guard/README.md).
 
 When the guard cannot run: the example's `Bash|PowerShell|Monitor` and GitHub MCP entries carry `"onFailure": "block"`, so a guard that cannot start, crashes, times out or prints invalid output blocks the call. The key needs Claude Code 2.1.295 or later: **on an older version delete both `"onFailure": "block"` lines** (the guard then fails open). Never add it to the `Edit|Write|NotebookEdit` entry: that one stays fail-open so you can still repair files when the guard is broken. Exception: if the script file is missing (deleted, or a wrong path in `args`), Python exits with code 2, which blocks shell commands, GitHub MCP calls and file edits on every version, with or without `onFailure`; you must then edit `settings.json` by hand outside Claude Code (Step 12).
 
@@ -215,6 +228,8 @@ The `PermissionRequest` entry of the command-explanation hook, inside `hooks`:
 When a subagent's call is about to show you a permission prompt and its `description` is not `what it does | why the task needs it`, the call is refused so the agent can add it; after 2 refusals you get the prompt with a notice. Turn it off with the environment variable `AGENT_STACK_EXPLAIN=off`. Details and [VERIFY] items: [hook-schema.md, section 5](hook-schema.md#5-command-explanation-hook-explain_guardpy-permissionrequest).
 
 The second `Bash|PowerShell|Monitor` entry under `PreToolUse` is the skill guard (`skill_guard.py`). It asks before a command runs a file from a skill folder or installs a skill. It has no `onFailure` key; the reason, and what the guard misses: [hook-schema.md, section 6](hook-schema.md#6-skill-guard-skill_guardpy-pretooluse).
+
+Optional: to add the [skill settings](#skill-settings) by hand, copy `disableSkillShellExecution` and the `permissions.ask` rules from the example, adding the rules to your own `ask` list if you have one. Undo by deleting them.
 
 ## 9. Optional: add the launch rule to your `CLAUDE.md`
 
@@ -308,7 +323,7 @@ Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`. The kill s
 
 ## 12. Rollback
 
-1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
+1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form, and the skill settings if you added them), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
 2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `memorize-clear.md`, `retro-review.md`, `review-reminder.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 8 hook files, `explain_guard.py`, `skill_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
 3. If you did Step 9, delete the pasted block from your `CLAUDE.md`. If you did Step 14, also follow its "Remove" part.
 4. Optionally delete the data or the whole `<CLAUDE_HOME>\agent-stack` folder (not recoverable).

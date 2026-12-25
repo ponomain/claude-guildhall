@@ -20,6 +20,7 @@ SCRIPT_PARTS = {"agent_log.py": "logging", "review_reminder.py": "logging", "git
                 "explain_guard.py": "guard", "skill_guard.py": "guard", "usage_report.py": "tokens"}
 # Hook tokens of the example; the other render tokens never appear in settings.json.
 HOOK_TOKENS = ("<PY>", "<HOOKS_DIR>")
+SKILL_SHELL_KEY = "disableSkillShellExecution"
 
 _WORD = re.compile(r'"([^"]*)"|\'([^\']*)\'|(\S+)')
 
@@ -337,6 +338,65 @@ def remove(settings: dict, entries: list[HookEntry]) -> dict:
     if not hooks:
         del out["hooks"]
     return out
+
+
+@dataclass
+class SkillLimits:
+    """Result of `apply_skill_limits`; `owned` has the shape of its `owned` argument."""
+
+    settings: dict
+    owned: dict
+    added: list[str]
+    removed: list[str]
+    kept: object = None  # the user's own value of SKILL_SHELL_KEY, when it is not true
+
+
+def skill_limits_from_example(example: dict) -> dict:
+    return {SKILL_SHELL_KEY: example[SKILL_SHELL_KEY], "ask": list(example["permissions"]["ask"])}
+
+
+def apply_skill_limits(settings: dict, wanted: dict, owned: dict) -> SkillLimits:
+    """Add the `wanted` values that are missing and remove `owned` ones no longer wanted ({} = none).
+    `owned` is what earlier runs added: a value the user had before is never in it."""
+    out = copy.deepcopy(settings)
+    result = SkillLimits(out, {}, [], [])
+    shell_owned = bool(owned.get(SKILL_SHELL_KEY)) and out.get(SKILL_SHELL_KEY) is True
+    if wanted.get(SKILL_SHELL_KEY):
+        if SKILL_SHELL_KEY not in out:
+            out[SKILL_SHELL_KEY] = shell_owned = True
+            result.added.append(f"{SKILL_SHELL_KEY}: true")
+        elif out[SKILL_SHELL_KEY] is not True:
+            result.kept = out[SKILL_SHELL_KEY]
+    elif shell_owned:
+        del out[SKILL_SHELL_KEY]
+        shell_owned = False
+        result.removed.append(f"{SKILL_SHELL_KEY}: true")
+
+    permissions = out.get("permissions", {})
+    ask = permissions.get("ask", []) if isinstance(permissions, dict) else None
+    rules = wanted.get("ask", [])
+    if not isinstance(ask, list):
+        if rules:
+            raise SettingsError("`permissions` must be a JSON object and `permissions.ask` a list")
+        ask = []
+    mine = [r for r in owned.get("ask", []) if r in ask]
+    drop = [r for r in mine if r not in rules]
+    new = [r for r in rules if r not in ask]
+    if drop or new:
+        ask = [r for r in ask if r not in drop] + new
+        if ask:
+            out.setdefault("permissions", {})["ask"] = ask
+        else:
+            del permissions["ask"]
+            if not permissions:
+                del out["permissions"]
+    result.added += [f"permissions.ask: {r}" for r in new]
+    result.removed += [f"permissions.ask: {r}" for r in drop]
+    if shell_owned:
+        result.owned[SKILL_SHELL_KEY] = True
+    if set(mine + new) - set(drop):
+        result.owned["ask"] = [r for r in mine + new if r not in drop]
+    return result
 
 
 def is_link(path: Path) -> bool:
