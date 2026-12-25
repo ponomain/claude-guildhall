@@ -656,13 +656,33 @@ class TestPersistentPaths(unittest.TestCase):
             r"New-Item -Path $HOME\.claude\agent-stack -Name OFF",
             "python -c \"import pathlib; pathlib.Path('C:/Users/demo/.claude/agent-stack/OFF').touch()\"",
         ])
+        self.check("ask", ["echo off > ~/.claude/agent-stack/explain-mode.txt",
+                           "cp explain-mode.txt ~/.claude/agent-stack", "rm ~/.claude/agent-stack/explain-mode.txt"])
         self.check(None, ["touch OFF", "touch .claude/agents/x.md", "mkdir -p .claude/skills/x"])
+
+    def test_weakening_the_explanation_check(self):
+        script = self.HOOKS + "/explain_guard.py"
+        self.check("ask", [
+            "py -3.12 -I %s off" % script, "'C:/Python312/python.exe' -I '%s' 'subagents'" % script,
+            "cd %s && ./explain_guard.py off" % self.HOOKS, "cd %s; python -m explain_guard off" % self.HOOKS,
+            "S=%s; M=off; python $S $M" % script, "python %s $MODE" % script, "uv run python %s off" % script,
+            "for m in off; do python %s $m; done" % script, "bash -c 'python %s off'" % script,
+            "python -c \"import explain_guard; explain_guard.main(['off'])\"",
+            r"& C:\Python312\python.exe -I $HOME\.claude\agent-stack\hooks\explain_guard.py OFF",
+            r"Start-Process py -ArgumentList '-I','C:\x\explain_guard.py','off'",
+        ])
+        self.check(None, [
+            "py -3.12 -I %s status" % script, "py -3.12 -I %s on" % script, "py -3.12 -I %s < payload.json" % script,
+            "grep -n off common/hooks/explain_guard.py", "git commit -m 'explain_guard: add off'",
+            "py %s/agent_stack_cli.py off" % self.HOOKS, "cat explain_guard.py | grep off",
+        ])
 
     def test_file_tools(self):
         for want, path in [("ask", r"C:\Users\demo\.claude\agents\x.md"), ("ask", r"C:\Work\Beta\.claude\skills\x\SKILL.md"),
                            ("ask", r"C:\Work\Beta\.claude\commands\x.md"), ("ask", r"C:\Work\Beta\.mcp.json"),
                            ("ask", os.path.join(HOME, ".claude.json")),
                            ("ask", os.path.join(HOME, ".claude", "agent-stack", "data-dir.txt")),
+                           ("ask", os.path.join(HOME, ".claude", "agent-stack", "explain-mode.txt")),
                            (None, os.path.join(HOME, ".claude", "agent-stack", "state", "inbox", "0123456789abcdef.txt")),
                            (None, os.path.join(HOME, ".claude", "agent-stack", "usage", "advice", "decisions.md")),
                            ("ask", r"C:\Work\Beta\.claude.\agents\x.md"), ("ask", r".claude.\settings.json"),
@@ -762,6 +782,8 @@ class TestProcess(unittest.TestCase):
                           ("ask", "git -C '" + "$/" * 70_000 + "' diff " + "--output=x " * 12_000),
                           ("ask", "cp " + "a " * 40_000 + folder + "/.claude"),
                           ("ask", "cd " + folder + "; " + "rm a; " * 38_000),
+                          (None, "x " + "explain_guard " * 20_000),
+                          ("ask", "a=" + "x" * 4000 + "; " + "x explain_guard $a$a$a$a; " * 11_000),
                           ("deny", "a=" + "x" * 4000 + "; rm " + "$a$a$a$a$a$a$a$a " * 17_000 + "; rm -rf ~")]:
             with self.subTest(cmd=cmd[:12]):
                 self.check_fast(cmd, want)

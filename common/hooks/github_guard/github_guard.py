@@ -551,13 +551,15 @@ SENSITIVE_MARKERS = (".claude/settings", ".claude/hooks", ".claude/claude.md",
 # Changing these can switch a guard off, or plant instructions or programs for later sessions.
 PERSISTENT = re.compile(
     r"(?:^|[/\s'\"=:,;(\[])(?:\.claude/(?:agents|skills|commands|agent-stack/(?:hooks|backup|off|delegation\.md|"
-    r"data-dir\.txt|ai-log-exclude\.txt|install-manifest\.json))|\.mcp\.json|\.claude\.json)(?!\.?[\w-])")
+    r"data-dir\.txt|ai-log-exclude\.txt|explain-mode\.txt|install-manifest\.json))|\.mcp\.json|\.claude\.json)(?!\.?[\w-])")
 PERSISTENT_PARENT = re.compile(r"(?:^|[/=])\.claude(?:/agent-stack)?(?:/\*+)?$")
 PERSISTENT_NAMES = ("agents", "skills", "commands", "agent-stack", "hooks", "backup", "off", "delegation.md",
-                    "data-dir.txt", "ai-log-exclude.txt", "install-manifest.json")
+                    "data-dir.txt", "ai-log-exclude.txt", "explain-mode.txt", "install-manifest.json")
 KILL_FILE = re.compile(r"\.claude/agent-stack/off(?!\.?[\w-])")  # its mere existence stops all logging
 PERSISTENT_REASON = ("shell command changes agents, skills, commands, MCP servers or this stack's own files, "
                      "which later sessions load")
+EXPLAIN_SCRIPT = "explain_guard"
+WEAKER_MODE = re.compile(r"(?<!\w)(?:off|subagents)(?!\w)|[$%]")  # a variable can hold either word
 STACK_HOOKS = ".claude/agent-stack/hooks/"
 DELETERS = {"rm", "remove-item", "ri", "del", "erase", "rd", "rmdir", "unlink", "shred"}
 MOVERS = {"mv", "move", "move-item", "mi", "ren", "rename", "rename-item", "rni"}
@@ -1085,6 +1087,14 @@ def _only_names_hooks(name, args):
     return range(0)
 
 
+def _weakens_explanations(name, words, ctx):
+    """Whether a command that is not a reader or git names explain_guard.py and then a weaker mode."""
+    if name == "git" or name in READONLY_CMDS:
+        return False
+    tail = _expand(" ".join(words), ctx).lower().partition(EXPLAIN_SCRIPT)[2]
+    return bool(WEAKER_MODE.search(tail))
+
+
 def _sensitive(words, redirs, ctx):
     words = words[:1] + _with_braces(words[1:], ctx)
     name, args = norm_name(words[0]) if words else "", words[1:]
@@ -1105,6 +1115,8 @@ def _sensitive(words, redirs, ctx):
     if any(not isinstance(r, ReadTarget) and _persistent(r, ctx) for r in redirs) or (
             words and _changes_persistent(words, ctx)):
         ctx.add("ask", PERSISTENT_REASON)
+    if words and _weakens_explanations(name, words, ctx):
+        ctx.add("ask", "switches off or narrows the check that commands are explained")
 
 
 def _git_subcommand(args):

@@ -31,6 +31,12 @@ def payload(**over):
     return data
 
 
+def main_payload(**over):
+    data = payload(**over)
+    del data["agent_id"], data["agent_type"]
+    return data
+
+
 class ExplainGuardCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="explain-guard-")
@@ -57,6 +63,11 @@ class ExplainGuardCase(unittest.TestCase):
         self.assertEqual(b"", res.stderr)
         return json.loads(res.stdout) if res.stdout.strip() else None
 
+    def switch(self, *args, **env):
+        res = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), *args], capture_output=True, text=True,
+                             env={**self.env, **env}, cwd=str(self.cwd), timeout=60, stdin=subprocess.DEVNULL)
+        return res.returncode, res.stdout, res.stderr
+
     def assert_denied(self, out):
         self.assertIsNotNone(out, "expected a deny decision")
         spec = out["hookSpecificOutput"]
@@ -71,11 +82,18 @@ class ExplainGuardCase(unittest.TestCase):
 
 
 class ExplainGuardTests(ExplainGuardCase):
-    def test_main_session_silent(self):
-        data = payload(tool_input={"command": COMMAND})
-        del data["agent_id"], data["agent_type"]
-        self.assertIsNone(self.run_hook(data))
-        self.assertFalse(self.dd.exists(), "main session writes nothing")
+    def test_main_session_counts_refusals_in_a_row(self):
+        bad = main_payload(tool_input={"command": COMMAND})
+        self.assert_denied(self.run_hook(bad))
+        self.assert_denied(self.run_hook(bad))
+        third = self.run_hook(bad)
+        self.assertNotIn("hookSpecificOutput", third)
+        self.assertIn("the main session did not explain", third["systemMessage"])
+        self.assert_denied(self.run_hook({**bad, "session_id": "00000000-0000-4000-8000-00000000ffff"}))
+        self.assertIsNone(self.run_hook(main_payload()))
+        self.assert_denied(self.run_hook(bad))
+        self.assert_denied(self.run_hook(bad))
+        self.assertNotIn("hookSpecificOutput", self.run_hook(bad))
 
     def test_good_description_silent(self):
         for tool in ("Bash", "PowerShell", "Monitor"):
@@ -105,6 +123,7 @@ class ExplainGuardTests(ExplainGuardCase):
         bad = payload(tool_input={"command": COMMAND, "description": "run it"})
         self.assert_denied(self.run_hook(bad))
         self.assert_denied(self.run_hook(bad))
+        self.assertIsNone(self.run_hook(payload()))  # an explained call does not reset a subagent's count
         third = self.run_hook(bad)
         self.assertIsNotNone(third)
         self.assertNotIn("hookSpecificOutput", third, "third request goes to the user undecided")
@@ -130,6 +149,7 @@ class ExplainGuardTests(ExplainGuardCase):
                 self.assertIsNone(self.run_hook(None, raw=raw))
         for data in (payload(agent_id="../../evil"), payload(agent_id="a" * 200), payload(agent_id=""),
                      payload(agent_id=12), payload(tool_input="x"), payload(hook_event_name="PreToolUse"),
+                     main_payload(session_id="../../evil", tool_input={}), main_payload(session_id=None, tool_input={}),
                      payload(tool_name="Edit", tool_input={"file_path": "x"})):
             with self.subTest(data=data):
                 self.assertIsNone(self.run_hook(data))
@@ -140,13 +160,39 @@ class ExplainGuardTests(ExplainGuardCase):
         raw = b"\xef\xbb\xbf" + json.dumps(payload(tool_input={"command": COMMAND})).encode("utf-8")
         self.assert_denied(self.run_hook(None, raw=raw))
 
-    def test_off_switch(self):
-        bad = payload(tool_input={"command": COMMAND})
-        for value in ("off", "OFF", " Off "):
-            with self.subTest(value=value):
-                self.assertIsNone(self.run_hook(bad, AGENT_STACK_EXPLAIN=value))
-        self.assertFalse(self.dd.exists())
-        self.assert_denied(self.run_hook(bad, AGENT_STACK_EXPLAIN="on"))
+    def test_modes(self):
+        """The variable wins over the stored mode; an unknown value of either is ignored."""
+        cases = [(None, "", "on"), ("on", "", "on"), ("subagents", "", "subagents"), ("off", "", "off"),
+                 ("off", "on", "off"), ("on", " Off ", "off"), ("on", "subagents", "subagents"),
+                 ("off", "subagents", "subagents"), ("on", "bogus", "on")]
+        for n, (stored, env, mode) in enumerate(cases):
+            with self.subTest(stored=stored, env=env):
+                if stored:
+                    self.assertEqual(0, self.switch(stored)[0])
+                code, out, err = self.switch("status", AGENT_STACK_EXPLAIN=env)
+                self.assertEqual((0, "", 1), (code, err, out.count("\n")))
+                self.assertIn(f"command explanations: {mode} (", out)
+                self.assertEqual(env.strip().lower() in ("off", "subagents"), "AGENT_STACK_EXPLAIN" in out)
+                tool_input = {"command": COMMAND}
+                sub = self.run_hook(payload(agent_id=f"agent-{n}", tool_input=tool_input), AGENT_STACK_EXPLAIN=env)
+                main = self.run_hook(main_payload(session_id=f"session-{n}", tool_input=tool_input),
+                                     AGENT_STACK_EXPLAIN=env)
+                self.assertEqual((mode != "off", mode == "on"), (sub is not None, main is not None))
+
+    def test_switch_reports_bad_arguments_and_failed_writes(self):
+        mode_file = self.allow.parent / "explain-mode.txt"
+        for args in (("OFF",), ("",), ("off", "now")):
+            with self.subTest(args=args):
+                code, out, err = self.switch(*args)
+                self.assertEqual((2, ""), (code, out))
+                self.assertIn("usage", err)
+        self.assertFalse(mode_file.exists())
+        mode_file.mkdir()
+        code, out, err = self.switch("off")
+        self.assertEqual((2, ""), (code, out))
+        self.assertIn("could not save", err)
+        self.assertEqual(["data-dir.txt", "explain-mode.txt"], sorted(p.name for p in mode_file.parent.iterdir()))
+        self.assert_denied(self.run_hook(payload(tool_input={"command": COMMAND})))  # unreadable counts as on
 
     def test_no_command_text_stored(self):
         desc = "synthetic-desc-marker"

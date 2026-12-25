@@ -14,7 +14,7 @@ The guard asks before Edit/Write/NotebookEdit or a shell command changes, moves 
 
 - `.claude/agents`, `.claude/skills` and `.claude/commands`, in your home folder or any project;
 - any `.mcp.json` and `.claude.json`, also through `claude mcp add` and `claude mcp remove`;
-- in `.claude/agent-stack`: `hooks`, `DELEGATION.md` (launch rules), `data-dir.txt`, `ai-log-exclude.txt` and `OFF` (they decide what is logged and where), `install-manifest.json` and `backup` (uninstall deletes and restores files by them).
+- in `.claude/agent-stack`: `hooks`, `DELEGATION.md` (launch rules), `data-dir.txt`, `ai-log-exclude.txt` and `OFF` (they decide what is logged and where), `explain-mode.txt` (who must explain commands), `install-manifest.json` and `backup` (uninstall deletes and restores files by them).
 
 Recognized changes, when the command names the path:
 
@@ -25,6 +25,8 @@ Recognized changes, when the command names the path:
 - inline `python -c` or `node -e` code with the path and a recognized write, such as `open(path, 'w')`, `unlink`, `copy` or `os.system('rm ...')`.
 
 Deleting, moving, unpacking into, `git` changes to and `find -delete` in the whole `.claude` or `.claude/agent-stack` folder also ask. Copying into one of them asks when a copied name is protected or cannot be told (`cp -r template/* ~/.claude/`).
+
+It also asks before a command, other than a reader or `git`, that names `explain_guard.py` and after it `off`, `subagents` or a variable.
 
 The guard follows relative paths after `cd` with a literal folder, `git -C` for `--output`, brace lists (`.claude/{agents,skills}`), variables set in the same command as `D=...` or `$D = ...`, `for f in ...`, and `... | Remove-Item` or `| xargs rm` right after a command that names the path.
 
@@ -39,6 +41,7 @@ Silent: reading, listing and copying from these paths, running scripts in them, 
   - variables set or used in other forms: `export D=...`, `cd $D`, `[string]$p = ...`, `$env:D = ...`;
   - a brace list at the start of a word (`{.claude/agents,x}/a.md`), and an option value without a space that does not start with `.`, `~`, `/`, `$` or a drive (`curl -oagents/x.md` after `cd .claude`);
   - a folder set by a wrapper: `env -C .claude/agents git diff --output=x.md`;
+  - `explain_guard.py` named by a wildcard, or given its mode through a pipe (`echo off | xargs python explain_guard.py`);
   - a wildcard above the folder (`.claude/*/x.md`), an 8.3 short name or an existing link;
   - copying a whole `.claude` folder or an `.mcp.json` to a named project folder (`cp -r x/.claude other-project`), and `ln` or `chmod -R` on `.claude` itself.
 - It can ask when nothing important changes: `git rm --cached`, `git restore --staged` or `git clean -n` on a protected path, `chmod` on a skill script, or `git checkout` while the current folder is `.claude` or inside a skill.

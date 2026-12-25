@@ -107,38 +107,53 @@ Transcript keys read (main and `<session>\subagents\agent-*.jsonl`): `type`, `ti
 
 ## 5. Command-explanation hook (`explain_guard.py`, PermissionRequest)
 
-Registered with matcher `Bash|PowerShell|Monitor`, timeout 10 s; meant to run only when a permission prompt is about to be shown. Not checked live in Claude Code:
+Registered with matcher `Bash|PowerShell|Monitor`, timeout 10 s; meant to run only when a permission prompt is about to be shown. It covers no other tools, and it checks that an explanation is present, not that it is true. Not checked live in Claude Code:
 
 - [VERIFY] `PermissionRequest` fires for background subagents in the desktop app, and the denial reaches them.
 - [VERIFY] The `agent_id` format. The script accepts `^[A-Za-z0-9_-]{1,64}$`; with any other value it does nothing.
-- [VERIFY] Monitor input carries a `description`. If it does not, a subagent's Monitor prompt counts as unexplained and cannot be fixed by a retry.
+- [VERIFY] Monitor input carries a `description`. If it does not, a Monitor prompt counts as unexplained and cannot be fixed by a retry: it appears after 2 refusals.
 - [VERIFY] Whether a main session started with `--agent` sends `agent_id` (section 1). If it does, the script treats it as a subagent.
+- [VERIFY] The hook also runs for a prompt raised by another hook's `ask`, such as `github_guard`'s.
+- [VERIFY] In a `claude -p` run where nobody can answer prompts, the hook still runs, so Claude may retry a call up to twice before Claude Code denies it.
 
 Stdin (UTF-8 JSON, a byte-order mark is accepted, at most 1,000,000 bytes). Only these fields are read; the command text is not:
 
 | Field | Use |
 |---|---|
 | `hook_event_name` | Must be `PermissionRequest`. |
-| `agent_id` | Absent means the main session: no output. |
+| `agent_id` | Absent means the main session. |
+| `session_id` | Counts the main session's refusals. If it does not match `^[0-9A-Za-z-]{8,64}$`, there is no output. |
 | `tool_name` | `Bash`, `PowerShell` or `Monitor`. |
 | `tool_input.description` | Explained if it is a string with a `\|` that has at least 10 characters on each side, not counting leading and trailing spaces. |
 | `agent_type` | Only named in the notice; `unknown` if it does not match `^[A-Za-z0-9_.:-]{1,64}$`. |
 
-Output. An unexplained call of a subagent is denied, up to 2 times per `agent_id` (one count over all its commands):
+The mode decides who has to explain:
+
+| Mode | Checked |
+|---|---|
+| `on` (default) | main session and subagents |
+| `subagents` | subagents only |
+| `off` | nobody |
+
+`/explain on`, `/explain subagents` and `/explain off` set it, and `/explain status` shows it. They run this script with that word as its only argument; without an argument it is the hook. `status` prints one line, and a wrong argument or a failed write gives a message on stderr and exit code 2.
+
+The mode is stored in `<CLAUDE_HOME>\agent-stack\explain-mode.txt`, also when `<DATA_DIR>` is another folder. A missing, unreadable or unknown value counts as `on`. The environment variable `AGENT_STACK_EXPLAIN` (`subagents` or `off`; other values are ignored) overrides it, and the script says so. `github_guard` asks before recognized changes to the file and before a recognized command that sets `subagents` or `off` ([limits](../common/hooks/github_guard/README.md#known-limitations)).
+
+Output. An unexplained call is denied up to 2 times, with one count over all commands of the same subagent or main session. In the main session an explained call that reaches the hook resets the count; a subagent's count is never reset:
 
 ```json
 {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "deny", "message": "<asks for the format, with an example>"}}}
 ```
 
-After that there is no decision, only a notice, so the prompt is shown:
+After that there is no decision, only a notice, so the prompt is shown (for the main session the notice says `the main session` instead of `subagent '<agent_type>'`):
 
 ```json
 {"systemMessage": "explain_guard: subagent '<agent_type>' did not explain this command after 2 requests; check the command before approving it."}
 ```
 
-- It never answers `allow`, and the script always exits 0. If the file is missing, Python itself exits 2, so remove the settings entry before deleting the file.
-- No output: main session, explained call, `AGENT_STACK_EXPLAIN=off`, bad or oversized input, and any error (state unreadable or unwritable, a link in the state path). The count is written before a denial is printed; if it cannot be written, nothing is denied.
-- Stored: `<DATA_DIR>\state\explain\<hash>.count` (hash = first 32 hex characters of the SHA-256 of `agent_id`), holding only the number of denials. No command, description or agent type. Counter files older than 7 days are deleted when the hook next writes one. `<DATA_DIR>` follows the same rule as for the other hooks. `/privacy off` and the exclude list do not affect this hook.
+- It never answers `allow`, and as a hook the script always exits 0. If the file is missing, Python itself exits 2, so remove the settings entry before deleting the file.
+- No output: explained call, a caller the mode leaves out, bad or oversized input, and any error (state unreadable or unwritable, a link in the state path). The count is written before a denial is printed; if it cannot be written, nothing is denied.
+- Stored: `<DATA_DIR>\state\explain\<hash>.count` (hash = first 32 hex characters of the SHA-256 of `agent_id`, or of `session:` and `session_id`), holding only the number of denials. No command, description or agent type. Counter files older than 7 days are deleted when the hook next writes one. `<DATA_DIR>` follows the same rule as for the other hooks. `/privacy off` and the exclude list do not affect this hook.
 
 ## 6. Skill guard (`skill_guard.py`, PreToolUse)
 

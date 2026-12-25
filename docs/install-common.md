@@ -60,12 +60,12 @@ Checks before and during an install:
 
 ## 1. What is stored where
 
-The common layer adds hooks that log your prompts and subagent runs, a guard that asks before GitHub writes, a guard that asks before skill scripts run or skills are installed, a hook that makes subagents explain commands (Step 8), the commands `/guildhall` (help), `/jvm`, `/local-ai`, `/memorize` (saves their notes before `/clear`), `/memorize-clear` (saves them, then offers to clear: [session memory](workflows.md#session-memory)), `/retro-review`, `/review-reminder` (switches the weekly review reminder, Step 4), `/privacy` (privacy controls, Step 11), and the agent `retro-analyst`.
+The common layer adds hooks that log your prompts and subagent runs, a guard that asks before GitHub writes, a guard that asks before skill scripts run or skills are installed, a hook that makes Claude explain a command before you are asked to approve it (Step 8), the commands `/guildhall` (help), `/jvm`, `/local-ai`, `/memorize` (saves their notes before `/clear`), `/memorize-clear` (saves them, then offers to clear: [session memory](workflows.md#session-memory)), `/retro-review`, `/review-reminder` (switches the weekly review reminder, Step 4), `/explain` (who must explain commands, Step 8), `/privacy` (privacy controls, Step 11), and the agent `retro-analyst`.
 
 - `<CLAUDE_HOME>\agent-stack\` holds the hooks (`hooks\`) and all data (`<DATA_DIR>`):
-  - `ai-log\`: your prompts, one JSONL file per project and day. `worklog\`: one row per finished subagent run. `state\`: per-project stack state. `state\inbox\`: short-lived text files the `/jvm`, `/local-ai`, `/memorize` and `/memorize-clear` commands write notes into; each is deleted when read. `state\explain\`: one refusal counter per subagent for the command-explanation hook (a number, no command text).
+  - `ai-log\`: your prompts, one JSONL file per project and day. `worklog\`: one row per finished subagent run. `state\`: per-project stack state. `state\inbox\`: short-lived text files the `/jvm`, `/local-ai`, `/memorize` and `/memorize-clear` commands write notes into; each is deleted when read. `state\explain\`: one refusal counter per subagent or main session for the command-explanation hook (a number, no command text).
   - `reports\`, `retro\`: retro reports and digests (like `state\`, they keep short prompt excerpts). `reviewed.json`: what was already reviewed.
-  - `errors.log`: hook errors (class and place only). `OFF`: kill-switch file. `ai-log-exclude.txt`: excluded project roots. `setup-done`: marks the first-run question answered (Step 5). `review-reminder.json` and `review-reminder.off`: time of the last review reminder and its off switch (Step 4).
+  - `errors.log`: hook errors (class and place only). `OFF`: kill-switch file. `ai-log-exclude.txt`: excluded project roots. `setup-done`: marks the first-run question answered (Step 5). `review-reminder.json` and `review-reminder.off`: time of the last review reminder and its off switch (Step 4). `explain-mode.txt`: the `/explain` mode (Step 8).
   - `usage\`: only with the optional token accounting (Step 14): per-session token numbers, the `/token-review` digest, advice reports and decisions.
 - Logging is on for every project once the hooks are merged: exclude client and NDA projects in Step 5 first. Redaction, network calls and what reaches the model: [privacy.md](privacy.md).
 
@@ -159,10 +159,10 @@ Creates `setup-done`, so `/jvm` and `/local-ai` do not ask again. Undo with `set
 ## 6. Copy the commands and the agent
 
 ```powershell
-Copy-Item "<STACK_DIR>\common\commands\jvm.md","<STACK_DIR>\common\commands\local-ai.md","<STACK_DIR>\common\commands\memorize.md","<STACK_DIR>\common\commands\memorize-clear.md","<STACK_DIR>\common\commands\retro-review.md","<STACK_DIR>\common\commands\review-reminder.md","<STACK_DIR>\common\commands\privacy.md" "<CLAUDE_HOME>\commands\"
+Copy-Item "<STACK_DIR>\common\commands\jvm.md","<STACK_DIR>\common\commands\local-ai.md","<STACK_DIR>\common\commands\memorize.md","<STACK_DIR>\common\commands\memorize-clear.md","<STACK_DIR>\common\commands\retro-review.md","<STACK_DIR>\common\commands\review-reminder.md","<STACK_DIR>\common\commands\explain.md","<STACK_DIR>\common\commands\privacy.md" "<CLAUDE_HOME>\commands\"
 ```
 
-Adds seven slash commands (`privacy.md` is `/privacy`); overwrites same-named files, so check for them first. Undo by deleting the seven files.
+Adds eight slash commands (`privacy.md` is `/privacy`); overwrites same-named files, so check for them first. Undo by deleting the eight files.
 
 ```powershell
 Copy-Item "<STACK_DIR>\common\commands\guildhall.md" "<CLAUDE_HOME>\commands\"
@@ -189,13 +189,13 @@ Copies the launch rules (rule `announce-before-launch`) that `/jvm`, `/local-ai`
 
 ## 7. Replace the tokens
 
-The installed `jvm.md`, `local-ai.md`, `memorize.md`, `retro-review.md`, `review-reminder.md`, `privacy.md` and `retro-analyst.md` contain the tokens `<PY>` and `<HOOKS_DIR>`; `jvm.md`, `local-ai.md` and `retro-review.md` also contain `<DELEGATION>`. `memorize-clear.md` contains only `<COMMANDS_DIR>`. The hook `.py` files need no changes.
+The installed `jvm.md`, `local-ai.md`, `memorize.md`, `retro-review.md`, `review-reminder.md`, `explain.md`, `privacy.md` and `retro-analyst.md` contain the tokens `<PY>` and `<HOOKS_DIR>`; `jvm.md`, `local-ai.md` and `retro-review.md` also contain `<DELEGATION>`. `memorize-clear.md` contains only `<COMMANDS_DIR>`. The hook `.py` files need no changes.
 
 ```powershell
-$PY = 'C:/path/to/python.exe'; $HD = 'C:/Users/you/.claude/agent-stack/hooks'; $DL = 'C:/Users/you/.claude/agent-stack/DELEGATION.md'; $CD = 'C:/Users/you/.claude/commands'; "<CLAUDE_HOME>\commands\jvm.md","<CLAUDE_HOME>\commands\local-ai.md","<CLAUDE_HOME>\commands\memorize.md","<CLAUDE_HOME>\commands\memorize-clear.md","<CLAUDE_HOME>\commands\retro-review.md","<CLAUDE_HOME>\commands\review-reminder.md","<CLAUDE_HOME>\commands\privacy.md","<CLAUDE_HOME>\agents\retro-analyst.md" | ForEach-Object { $t = (Get-Content -Raw -Encoding utf8 $_) -replace '<PY>',$PY -replace '<HOOKS_DIR>',$HD -replace '<DELEGATION>',$DL -replace '<COMMANDS_DIR>',$CD; [IO.File]::WriteAllText($_, $t, (New-Object Text.UTF8Encoding $false)) }
+$PY = 'C:/path/to/python.exe'; $HD = 'C:/Users/you/.claude/agent-stack/hooks'; $DL = 'C:/Users/you/.claude/agent-stack/DELEGATION.md'; $CD = 'C:/Users/you/.claude/commands'; "<CLAUDE_HOME>\commands\jvm.md","<CLAUDE_HOME>\commands\local-ai.md","<CLAUDE_HOME>\commands\memorize.md","<CLAUDE_HOME>\commands\memorize-clear.md","<CLAUDE_HOME>\commands\retro-review.md","<CLAUDE_HOME>\commands\review-reminder.md","<CLAUDE_HOME>\commands\explain.md","<CLAUDE_HOME>\commands\privacy.md","<CLAUDE_HOME>\agents\retro-analyst.md" | ForEach-Object { $t = (Get-Content -Raw -Encoding utf8 $_) -replace '<PY>',$PY -replace '<HOOKS_DIR>',$HD -replace '<DELEGATION>',$DL -replace '<COMMANDS_DIR>',$CD; [IO.File]::WriteAllText($_, $t, (New-Object Text.UTF8Encoding $false)) }
 ```
 
-First put your real forward-slash paths, without inner quotes, into `$PY`, `$HD`, `$DL` and `$CD` (the files already quote each token where it needs it, also in the agent's YAML). It rewrites only these 8 installed copies, as UTF-8 **without** a byte-order mark (PowerShell 5.1 `Set-Content -Encoding utf8` adds one, which can stop a command or agent from loading). Undo by copying them again from Step 6.
+First put your real forward-slash paths, without inner quotes, into `$PY`, `$HD`, `$DL` and `$CD` (the files already quote each token where it needs it, also in the agent's YAML). It rewrites only these 9 installed copies, as UTF-8 **without** a byte-order mark (PowerShell 5.1 `Set-Content -Encoding utf8` adds one, which can stop a command or agent from loading). Undo by copying them again from Step 6.
 
 [VERIFY] The hook syntax in the agent frontmatter (`hooks: PreToolUse` with `command`, `args`, `onFailure`) may change in new Claude Code versions. Canary check: after the first `/retro-review` run, and after every Claude Code update, the command's step `retro_digest.py --check-run` must print exactly `Barrier: ok`. Anything else means the barrier is not applied: do not use the report until fixed.
 
@@ -225,7 +225,16 @@ The `PermissionRequest` entry of the command-explanation hook, inside `hooks`:
 "PermissionRequest": [{"matcher": "Bash|PowerShell|Monitor", "hooks": [{"type": "command", "command": "<PY>", "args": ["-I", "<HOOKS_DIR>/explain_guard.py"], "timeout": 10}]}]
 ```
 
-When a subagent's call is about to show you a permission prompt and its `description` is not `what it does | why the task needs it`, the call is refused so the agent can add it; after 2 refusals you get the prompt with a notice. Turn it off with the environment variable `AGENT_STACK_EXPLAIN=off`. Details and [VERIFY] items: [hook-schema.md, section 5](hook-schema.md#5-command-explanation-hook-explain_guardpy-permissionrequest).
+When a Bash, PowerShell or Monitor call of the main session or a subagent is about to show you a permission prompt and its `description` is not `what it does | why the task needs it`, the call is refused so that Claude can add it; after 2 refusals you get the prompt with a notice. The hook checks that an explanation is present, not that it is true.
+
+In Claude Code, `/explain subagents` limits the check to subagents, `/explain off` turns it off, `/explain on` turns it on again, and `/explain` alone shows the mode. The environment variable `AGENT_STACK_EXPLAIN` (`subagents` or `off`) overrides the stored mode. The same from PowerShell:
+
+```powershell
+& '<PY>' -I '<HOOKS_DIR>/explain_guard.py' off
+& '<PY>' -I '<HOOKS_DIR>/explain_guard.py' on
+```
+
+Each writes only `explain-mode.txt`. Details and [VERIFY] items: [hook-schema.md, section 5](hook-schema.md#5-command-explanation-hook-explain_guardpy-permissionrequest).
 
 The second `Bash|PowerShell|Monitor` entry under `PreToolUse` is the skill guard (`skill_guard.py`). It asks before a command runs a file from a skill folder or installs a skill. It has no `onFailure` key; the reason, and what the guard misses: [hook-schema.md, section 6](hook-schema.md#6-skill-guard-skill_guardpy-pretooluse).
 
@@ -324,7 +333,7 @@ Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`. The kill s
 ## 12. Rollback
 
 1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form, and the skill settings if you added them), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
-2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `memorize-clear.md`, `retro-review.md`, `review-reminder.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 8 hook files, `explain_guard.py`, `skill_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
+2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `memorize-clear.md`, `retro-review.md`, `review-reminder.md`, `explain.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 8 hook files, `explain_guard.py`, `skill_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
 3. If you did Step 9, delete the pasted block from your `CLAUDE.md`. If you did Step 14, also follow its "Remove" part.
 4. Optionally delete the data or the whole `<CLAUDE_HOME>\agent-stack` folder (not recoverable).
 5. Close and restart **every** open Claude Code session (this applies after `install.py --uninstall` too). [VERIFY] whether a running session reloads changed hooks: if it does not, it may still run the removed guard, and with the script gone Python exits with code 2, which blocks every command, GitHub MCP call and file edit there.

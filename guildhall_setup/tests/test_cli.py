@@ -631,7 +631,7 @@ class UpgradeFromShellFormTests(CliTestCase):
 
 
 class GuardOnlyInstallTests(CliTestCase):
-    """An install with only `guard` gives a working explain_guard hook from the installed tree."""
+    """An install with only `guard` gives a working explain_guard hook and /explain switch from the installed tree."""
 
     home_name = "Тест User"
 
@@ -664,9 +664,17 @@ class GuardOnlyInstallTests(CliTestCase):
         counters = list((self.claude / "agent-stack" / "state" / "explain").glob("*.count"))
         self.assertEqual(1, len(counters), "state is written inside the fake home")
         main_session = {k: v for k, v in probe.items() if k not in ("agent_id", "agent_type")}
-        self.assertIsNone(self.run_hook(command, main_session, project))
+        out = self.run_hook(command, main_session, project)
+        self.assertEqual("deny", out["hookSpecificOutput"]["decision"]["behavior"])
         probe["tool_input"]["description"] = "shows the repository state | needed to check for changes"
         self.assertIsNone(self.run_hook(command, probe, project))
+        text = (self.claude / "commands" / "explain.md").read_text(encoding="utf-8")
+        self.assertIn(f"'{command['command']}' -I '{installed.as_posix()}'", text)
+        subprocess.run([command["command"], *command["args"], "off"], check=True, capture_output=True, timeout=60)
+        self.assertIsNone(self.run_hook(command, main_session, project))
+        self.assertEqual(0, self.run_main("--uninstall", "--yes"), self.output())
+        self.assertFalse(installed.exists())
+        self.assertTrue((self.claude / "agent-stack" / "explain-mode.txt").is_file(), "kept like the other settings")
 
 
 if __name__ == "__main__":
