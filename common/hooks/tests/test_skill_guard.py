@@ -51,7 +51,7 @@ class SkillGuardTests(unittest.TestCase):
                      "node .claude/skills/x/.claude/plugins/run.js", ("node run.js", SKILL_CWD),
                      "timeout -k 5 5 python .claude/skills/x/run.py", "env -S 'python .claude/skills/x/run.py'",
                      "node --import=.claude/skills/x/a.js app.js", "node --require=./.claude/skills/x/a.js app.js",
-                     "bash --init-file=.claude/skills/x/a.sh"],
+                     "bash --init-file=.claude/skills/x/a.sh", r"python .claude/ski\lls/x/run.py"],
             "PowerShell": [r"& '.claude\skills\x\run.ps1'", r". .\.claude\skills\x\run.ps1",
                            r'py -3.12 -I "$env:USERPROFILE\.claude\skills\x\run.py"',
                            r"powershell -ex Bypass -NoProfile -File C:\Users\demo\.claude\skills\x\run.ps1",

@@ -163,6 +163,24 @@ class TestGitPush(unittest.TestCase):
                 self.assertEqual(bash(c), "deny")
 
 
+class TestBackslashInAWord(unittest.TestCase):
+    def test_bash_drops_it_but_windows_paths_keep_it(self):
+        for want, run, commands in [
+            ("deny", bash, [r"git pu\sh --force", r"\g\i\t push \-f", r"r\m -rf ~", r"rm -rf ~/.cl\aude", r"bash -c 'git pu\sh -f'",
+                            r"echo 'git pu\sh -f' | bash", r"eval git pu\\sh -f", "bash <<A\ngit pu\\\\sh -f\nA",
+                            r"printf 'git pu\\sh -f' | bash", r"rm -rf C:\Work\Alpha", r"cd C:/Work/Alpha; r\m -rf ."]),
+            ("deny", ps, [r"bash -c 'git pu\sh -f'"]),
+            ("ask", bash, [r"r\m CLAUDE.md", r"echo x > CLAU\DE.md", r"python explain_guard.py o\ff", r"g\h pr merge 1", r"cat .e\nv",
+                           r"echo x > .claude\agents\x.md"]),
+            (None, bash, [r"find . -name \*.py", r"grep -rn CLAUDE\.md docs", r"python tools\check.py", r"rm build\a.o", r"rm My\ File.txt",
+                          r"sed -i s/CLAUDE\.md/x/ notes.md", r"echo 'git pu\sh'"]),
+            (None, ps, [r"git pu\sh -f"]),
+        ]:
+            for c in commands:
+                with self.subTest(c=c):
+                    self.assertEqual(run(c), want)
+
+
 class TestPowerShellDialect(unittest.TestCase):
     def test_ask(self):
         for c in [
@@ -659,6 +677,16 @@ class TestPersistentPaths(unittest.TestCase):
                            "cp explain-mode.txt ~/.claude/agent-stack", "rm ~/.claude/agent-stack/explain-mode.txt"])
         self.check(None, ["touch OFF", "touch .claude/agents/x.md", "mkdir -p .claude/skills/x"])
 
+    def test_planting_a_file_that_stops_the_explanation_check(self):
+        state = "~/.claude/agent-stack/state"
+        self.check("ask", [c % state for c in (
+            "echo x > %s/explain", "touch %s/explain", "ln -s /tmp/x %s/explain", "cp explain %s/", "mv explain %s", "cp -r x/* %s/",
+            "cd %s && touch explain", "echo 2 > %s/explain/0123.count")] + [
+            r"New-Item -Path $HOME\.claude\agent-stack\state -Name explain"])
+        self.check(None, [c % state for c in (
+            "echo x > %s/inbox/a.txt", "echo x > %s/jvm/x.md", "mkdir -p %s/inbox", "cp notes.md %s/jvm/", "rm %s/inbox/a.txt",
+            "ls %s/explain", "touch %s/explain.txt")])
+
     def test_weakening_the_explanation_check(self):
         script = self.HOOKS + "/explain_guard.py"
         self.check("ask", [
@@ -714,6 +742,7 @@ class TestPersistentPaths(unittest.TestCase):
                            ("ask", os.path.join(HOME, ".claude.json")),
                            ("ask", os.path.join(HOME, ".claude", "agent-stack", "data-dir.txt")),
                            ("ask", os.path.join(HOME, ".claude", "agent-stack", "explain-mode.txt")),
+                           ("ask", os.path.join(HOME, ".claude", "agent-stack", "state", "explain")),
                            (None, os.path.join(HOME, ".claude", "agent-stack", "state", "inbox", "0123456789abcdef.txt")),
                            (None, os.path.join(HOME, ".claude", "agent-stack", "usage", "advice", "decisions.md")),
                            ("ask", r"C:\Work\Beta\.claude.\agents\x.md"), ("ask", r".claude.\settings.json"),
@@ -959,6 +988,7 @@ class TestProcess(unittest.TestCase):
                         "rsync " + "-f a " * 58_000 + ". ."]:
             with self.subTest(operand=operand[:12]):
                 self.check_fast(operand + "; git push --force", "deny")
+        self.check_fast(r"rm a\b;" * 38_000 + r"git pu\sh --force", "deny")  # both readings of a backslash
 
     def check_fast(self, cmd, want):
         p, dt = run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": CWD}).encode())

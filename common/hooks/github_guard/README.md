@@ -9,7 +9,7 @@ Mechanically enforces the "GitHub access policy": reads are free, every GitHub w
 
 The reason of an **ask** starts with `🔴 DANGER:` unless every matched action is an ordinary GitHub write (push, PR, issue, comment) or a package install. Deleting on GitHub is marked: `gh ... delete` or `remove`, the `DELETE` method, a graphql mutation that names `delete`, and MCP tools that delete or remove. When both kinds match, the marked reason comes first.
 
-Commands are tokenized (bash, PowerShell and cmd quoting, `$()`/backticks, heredocs, line continuations, `;` `&&` `||` `|` `&` newlines, subshells/blocks), then wrappers are unwrapped: env prefixes, `sudo/env/xargs/nohup/time/timeout` with their options (also `env -S`), `bash|sh -c`, `powershell|pwsh -Command/-EncodedCommand`, `cmd /c`, `eval`, `Invoke-Expression`, `Start-Process`, `wsl`, `echo ... | bash`. Names are case-insensitive with `.exe` stripped.
+Commands are tokenized (bash, PowerShell and cmd quoting, `$()`/backticks, heredocs, line continuations, `;` `&&` `||` `|` `&` newlines, subshells/blocks). A command with a backslash inside a word is read twice, because bash drops the backslash (`git pu\sh` is `git push`) and an unquoted Windows path needs it; the stricter decision wins. Then wrappers are unwrapped: env prefixes, `sudo/env/xargs/nohup/time/timeout` with their options (also `env -S`), `bash|sh -c`, `powershell|pwsh -Command/-EncodedCommand`, `cmd /c`, `eval`, `Invoke-Expression`, `Start-Process`, `wsl`, `echo ... | bash`. Names are case-insensitive with `.exe` stripped.
 
 ## Risky commands
 The guard asks before these shell commands:
@@ -31,7 +31,7 @@ The guard asks before Edit/Write/NotebookEdit or a shell command changes, moves 
 - `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` in any folder, in any letter case, and everything in `.claude/rules`;
 - everything in `.git/hooks`: git runs these programs by itself;
 - any `.mcp.json` and `.claude.json`, also through `claude mcp add` and `claude mcp remove`;
-- in `.claude/agent-stack`: `hooks`, `DELEGATION.md` (launch rules), `data-dir.txt`, `ai-log-exclude.txt` and `OFF` (they decide what is logged and where), `explain-mode.txt` (who must explain commands), `install-manifest.json` and `backup` (uninstall deletes and restores files by them).
+- in `.claude/agent-stack`: `hooks`, `DELEGATION.md` (launch rules), `data-dir.txt`, `ai-log-exclude.txt` and `OFF` (they decide what is logged and where), `explain-mode.txt` (who must explain commands), `state/explain` (a file or link there in place of the folder stops the explanation check), `install-manifest.json` and `backup` (uninstall deletes and restores files by them).
 
 Recognized changes, when the command names the path:
 
@@ -41,13 +41,13 @@ Recognized changes, when the command names the path:
 - `git` `checkout`, `restore`, `rm`, `mv`, `clean`, `clone`, `pull`, `apply` and `stash`, and `--output` of any `git` command;
 - inline `python -c` or `node -e` code with the path and a recognized write, such as `open(path, 'w')`, `unlink`, `copy` or `os.system('rm ...')`.
 
-Deleting, moving, unpacking into, `git` changes to and `find -delete` in the whole `.claude` or `.claude/agent-stack` folder also ask, and so do all of these except `git` changes for the whole `.git` folder. Copying into one of them asks when a copied name is protected or cannot be told (`cp -r template/* ~/.claude/`), and so does copying a `.git` folder into a folder written as `.` or with a slash at the end.
+Deleting, moving, unpacking into, `git` changes to and `find -delete` in the whole `.claude` or `.claude/agent-stack` folder also ask, and so do all of these except `git` changes for the whole `.git` folder. `.claude/agent-stack/state` counts as such a folder too, but files in its other subfolders do not ask. Copying into one of them asks when a copied name is protected or cannot be told (`cp -r template/* ~/.claude/`), and so does copying a `.git` folder into a folder written as `.` or with a slash at the end.
 
 It also asks before a command, other than a reader or `git`, that names `explain_guard.py` and after it `off`, `subagents` or a variable.
 
 The guard follows relative paths after `cd` with a literal folder, `git -C` for `--output`, brace lists (`.claude/{agents,skills}`), variables set in the same command as `D=...` or `$D = ...`, `for f in ...`, and `... | Remove-Item` or `| xargs rm` right after a command that names the path.
 
-Silent: reading, listing and copying from these paths, running scripts in them, `git status`, `diff`, `log`, `add` and `commit`, `mkdir` and `touch` (except creating `OFF`), a protected name in a commit or stash message, in text being written or in a `sed` script, and the notes and reports the slash commands write under `.claude/agent-stack`.
+Silent: reading, listing and copying from these paths, running scripts in them, `git status`, `diff`, `log`, `add` and `commit`, `mkdir` and `touch` (except creating `OFF` or `state/explain`), a protected name in a commit or stash message, in text being written or in a `sed` script, and the notes and reports the slash commands write under `.claude/agent-stack`.
 
 ## Known limitations
 - An unknown command counts as a reader, so these changes to protected paths are missed:
@@ -55,12 +55,14 @@ Silent: reading, listing and copying from these paths, running scripts in them, 
   - inline code that builds the path in a nested call: `open(os.path.expanduser('~/.claude/agents/x.md'), 'w')`;
   - bulk edits that take the file list from a pipe or a loop over command output: `grep -rl ... | xargs sed -i`, `Get-ChildItem ... | ForEach-Object { ... Set-Content }`, `foreach (...) { Remove-Item }`, `$files | Remove-Item`;
   - commands that do not name the path: `curl -O`, `tar -x` or `unzip` after `cd .claude/agents`, and `git checkout main` or unpacking an archive in the project root;
-  - variables set or used in other forms: `export D=...`, `cd $D`, `[string]$p = ...`, `$env:D = ...`;
+  - variables set or used in other forms: `$p='CLAUDE.md'` in PowerShell without spaces around `=`, `export D=...`, `cd $D`, `[string]$p = ...`, `$env:D = ...`;
   - a brace list at the start of a word (`{.claude/agents,x}/a.md`), and an option value without a space that does not start with `.`, `~`, `/`, `$` or a drive (`curl -oagents/x.md` after `cd .claude`);
   - a folder set by a wrapper: `env -C .claude/agents git diff --output=x.md`;
   - `explain_guard.py` named by a wildcard, or given its mode through a pipe (`echo off | xargs python explain_guard.py`);
   - a wildcard above the folder (`.claude/*/x.md`), an 8.3 short name or an existing link;
-  - an instruction file named only by a wildcard (`rm CLAUDE*`, `cp template/* .`), hooks of submodules (`.git/modules/x/hooks`), and `git config core.hooksPath`, which makes git use hooks from another folder;
+  - a file or link created as `.claude/agent-stack/state` itself, and `state/explain` in a data folder set with `AGENT_STACK_DATA`: both also stop the explanation check;
+  - an instruction file named only by a wildcard (`rm CLAUDE*`, `cp template/* .`), and hooks of submodules (`.git/modules/x/hooks`);
+  - git settings that make git run programs from another place: `core.hooksPath` and `core.fsmonitor`, set with `git config`, `git -c` or a write to `.git/config`, and hooks copied by `git init --template=...`;
   - copying a whole `.claude` or `.git` folder, a `CLAUDE.md` or an `.mcp.json` to a named project folder (`cp -r x/.claude other-project`), and `ln` or `chmod -R` on `.claude` itself.
 - It can ask when nothing important changes: `git rm --cached`, `git restore --staged` or `git clean -n` on a protected path, `git add .claude/CLAUDE.md`, inline code or a `perl -pi` script that writes another file and only mentions a protected name, `git checkout x.y` where `x.y` is a branch whose name ends like a file extension, `git reset --hard` with nothing to lose, `cat .env` in a loop that only loads variables, `chmod` on a skill script, or `git checkout` while the current folder is `.claude` or inside a skill.
 - It asks about a command that is too large to inspect: over 300,000 characters, with thousands of long paths or variable values, with a current folder path over 1,024 characters after `cd`, or with more than 30 nested wrappers such as `sudo`. In such a command a recursive delete of a relative path or a wildcard can give "ask" instead of "deny"; behind many nested wrappers a delete of your home folder or a forced push is still denied.
@@ -73,6 +75,7 @@ Silent: reading, listing and copying from these paths, running scripts in them, 
   - a secret file read by a `perl` or `ruby` one-liner as an operand: `perl -ne print .env`;
   - secrets found by a recursive search, printed by `git show`, loaded with `source .env`, or kept under another file name;
   - `git checkout name` where `name` is a file without an extension of 2 to 5 letters, `git worktree remove --force`, `git reflog expire`, `git branch -M` or `-C` over an existing branch;
+  - a command written in quoting the guard does not expand: `git $'push' --force`, `bash <<< 'git push --force'`, and escape codes such as `\t` or `\\` in `echo -e` or `printf` piped to a shell;
   - a `Run` key or the Startup folder reached by `cd` and then named by a relative path.
 - `cd` is tracked sequentially, ignoring subshell scope; unresolved variables in delete targets give "ask", not "deny".
 - If the hook cannot start, crashes or times out, the call goes through unless its entry has `onFailure: "block"`; the `Edit|Write|NotebookEdit` entry never has it. A missing script file blocks shell commands and file edits on every version. Details and recovery: [install-common.md, Step 8](../../../docs/install-common.md#8-merge-the-hooks-into-settingsjson) and [Rollback](../../../docs/install-common.md#12-rollback).

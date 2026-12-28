@@ -64,6 +64,11 @@ ECHO_LIKE = {"echo", "printf", "write-output", "write", "write-host"}
 
 
 class Parser:
+    # Bash drops `\` before a letter, but unquoted Windows paths are only recognised with it: decide() tries both.
+    # Class attributes, so that the parsers of nested shells and skill_guard follow the same reading.
+    drops_backslash = False
+    kept_backslash = False  # set when a parser kept one, so the other reading can differ
+
     def __init__(self, text, dialect, out, depth):
         if depth > MAX_DEPTH:
             raise DepthError()
@@ -197,8 +202,10 @@ class Parser:
                     i += 2
                 elif nx == "\r" and i + 2 < n and s[i + 2] == "\n":
                     i += 3
-                elif nx == "" or nx.isalnum() or nx in "._-~*":
+                elif nx == "" or nx in "~*" or not Parser.drops_backslash and (nx.isalnum() or nx in "._-"):
+                    # `\~` and `\*` are plain characters in bash: without `\` they would look like home and a wildcard.
                     app("\\")
+                    Parser.kept_backslash = True
                     i += 1
                 else:
                     app(nx)
@@ -363,12 +370,17 @@ class Parser:
                 self.notes.append(DESTROYS)
             if names & (SHELLS_BASH | SHELLS_PS | {"cmd"}):
                 dialect = "ps" if names & SHELLS_PS else "bash"
-                self.sub(body, dialect)
+                self.sub(body if quoted else self._unescaped(body), dialect)
             elif not quoted and ("$(" in body or "`" in body):
                 p = Parser(body, "bash", self.out, self.depth + 1)
                 p._dquote(0, lambda ch: None, None)
                 self.notes.extend(p.notes)
         return i
+
+    def _unescaped(self, text):
+        """In bash's reading, `text` without the level of escapes that an unquoted heredoc or printf removes."""
+        Parser.kept_backslash = Parser.kept_backslash or "\\" in text
+        return re.sub(r"\\([\\$`])", r"\1", text) if Parser.drops_backslash else text
 
     def _pipelines(self, local):
         for k in range(1, len(local)):
@@ -384,7 +396,7 @@ class Parser:
             if uname in ECHO_LIKE:
                 script = " ".join(up.words[1:])
                 if uname == "printf":
-                    script = script.replace("\\n", "\n")
+                    script = self._unescaped(script.replace("\\n", "\n"))
                 self.sub(script, dialect)
             elif len(up.words) == 1 and not up.redirs:
                 self.sub(up.words[0], dialect)
@@ -559,11 +571,13 @@ SENSITIVE_MARKERS = (".claude/settings", ".claude/hooks", ".claude/claude.md",
 # Changing these can switch a guard off, or plant instructions or programs for later sessions.
 PERSISTENT = re.compile(
     r"(?:^|[/\s'\"=:,;(\[])(?:\.claude/(?:agents|skills|commands|agent-stack/(?:hooks|backup|off|delegation\.md|"
-    r"data-dir\.txt|ai-log-exclude\.txt|explain-mode\.txt|install-manifest\.json))|\.mcp\.json|\.claude\.json)(?!\.?[\w-])")
-PERSISTENT_PARENT = re.compile(r"(?:^|[/=])\.claude(?:/agent-stack)?(?:/\*+)?$")
-PERSISTENT_NAMES = ("agents", "skills", "commands", "rules", "agent-stack", "hooks", "backup", "off",
-                    "delegation.md", "data-dir.txt", "ai-log-exclude.txt", "explain-mode.txt", "install-manifest.json")
-KILL_FILE = re.compile(r"\.claude/agent-stack/off(?!\.?[\w-])")  # its mere existence stops all logging
+    r"data-dir\.txt|ai-log-exclude\.txt|explain-mode\.txt|install-manifest\.json|state/explain))|"
+    r"\.mcp\.json|\.claude\.json)(?!\.?[\w-])")
+PERSISTENT_PARENT = re.compile(r"(?:^|[/=])\.claude(?:/agent-stack(?:/state)?)?(?:/\*+)?$")
+PERSISTENT_NAMES = ("agents", "skills", "commands", "rules", "agent-stack", "hooks", "backup", "off", "delegation.md",
+                    "data-dir.txt", "ai-log-exclude.txt", "explain-mode.txt", "install-manifest.json", "state", "explain")
+# The mere existence of `off` stops all logging; a file at `state/explain` stops explain_guard.
+KILL_FILE = re.compile(r"\.claude/agent-stack/(?:off|state/explain)(?!\.?[\w-])")
 PERSISTENT_REASON = ("shell command changes agents, skills, commands, MCP servers or this stack's own files, "
                      "which later sessions load")
 # Text an agent has read can talk it into writing these in any project. Group 1: instruction files.
@@ -1844,6 +1858,20 @@ def _file_tool(tool_input, ctx):
         ctx.danger("edit of %s, needs your approval" % GIT_HOOK)
 
 
+def _check_command(cmd, dialect, ctx, cwd):
+    """Collects the findings of both readings of a backslash, so the stricter one decides."""
+    Parser.drops_backslash = Parser.kept_backslash = False
+    check_script(cmd, dialect, ctx, 0)
+    if Parser.kept_backslash and not any(d == "deny" for d, _ in ctx.findings):
+        second = Ctx(cwd)
+        Parser.drops_backslash = True
+        try:
+            check_script(cmd, dialect, second, 0)
+        finally:
+            Parser.drops_backslash = False
+        ctx.findings += second.findings
+
+
 def decide(payload):
     """Return (decision or None, reason). Raises on malformed payload."""
     if not isinstance(payload, dict):
@@ -1864,7 +1892,7 @@ def decide(payload):
             raise ValueError("command missing")
         if len(cmd) > MAX_COMMAND:
             return "ask", DANGER + "command too large to inspect"
-        check_script(cmd, "ps" if tool_name == "PowerShell" else "bash", ctx, 0)
+        _check_command(cmd, "ps" if tool_name == "PowerShell" else "bash", ctx, cwd)
     elif tool_name in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
         _file_tool(ti, ctx)
     elif tool_name.lower().startswith("mcp__"):
