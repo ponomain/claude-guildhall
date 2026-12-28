@@ -78,7 +78,7 @@ WebFetch and WebSearch are not checked either. Any tool that opens a URL or send
 
 ## Approving without reading
 
-With `guard` you see more prompts, and a prompt you approve without reading protects nothing. The guards put `🔴 DANGER:` in front of questions about actions that cannot be undone, weaken protection, expose data or could not be inspected. A question without the mark is not a sign that the command is safe. Read the command itself: the explanation next to it comes from the agent, and the hook that requires it checks that it is present, not that it is true. That hook covers only Bash, PowerShell and Monitor calls, and after two refusals the prompt appears without an explanation. If you do not understand a command, refuse it and ask.
+With `guard` you see more prompts, and a prompt you approve without reading protects nothing. The guards put `🔴 DANGER:` in front of questions about actions that cannot be undone, weaken protection, expose data or could not be inspected. A question without the mark is not a sign that the command is safe. For paths that Claude Code protects itself, such as `.claude`, `.git` and `.mcp.json`, the prompt may not show the guard's message or its mark. Read the command itself: the explanation next to it comes from the agent, and the hook that requires it checks that it is present, not that it is true. That hook covers only Bash, PowerShell and Monitor calls, and after two refusals the prompt appears without an explanation. If you do not understand a command, refuse it and ask.
 
 Some approvals are only instructions to the agents, with no hook behind them, such as the one before each commit. The [control gates](workflows.md#control-gates) table shows which is which.
 
