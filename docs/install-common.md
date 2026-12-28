@@ -240,6 +240,20 @@ The second `Bash|PowerShell|Monitor` entry under `PreToolUse` is the skill guard
 
 Optional: to add the [skill settings](#skill-settings) by hand, copy `disableSkillShellExecution` and the `permissions.ask` rules from the example, adding the rules to your own `ask` list if you have one. Undo by deleting them.
 
+### Secret file rules
+
+Optional, and only by hand: `install.py` does not add these rules, and leaves them alone if you do. Copy the `permissions.deny` rules you want from the example into your own `deny` list. They need no hook and apply in every project.
+
+| Files | Where |
+|---|---|
+| `.env`, `.env.local`, `.env.*.local`, `.env.production`, `.env.staging` | any folder |
+| private SSH keys `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`, and PuTTY keys `*.ppk` | any folder |
+| `.aws\credentials`, `.npmrc`, `.pypirc`, `.git-credentials` | your home folder only, so a project's own `.npmrc` stays open |
+
+Claude can then neither read these files nor create or change them with the Edit and Write tools: it cannot fill in a `.env` for you. It gets a refusal, not a question you could approve. `.env.example`, public keys (`.pub`) and certificates stay readable. What the rules miss: [limits.md, Credentials](limits.md#credentials).
+
+To let Claude work with one of these files, delete its rule from `permissions.deny`. To keep `.env` closed only in the folder Claude Code runs in and below it, replace `Read(//**/.env)` with `Read(.env)`.
+
 ## 9. Optional: add the launch rule to your `CLAUDE.md`
 
 `<STACK_DIR>\common\CLAUDE.snippet.md` holds the rule announce-before-launch (full text: `<STACK_DIR>\common\DELEGATION.md`): before every subagent launch Claude names the agent, model, task, allowed and forbidden files, and what it will report, then waits for your yes. To apply it everywhere, open your own `<CLAUDE_HOME>\CLAUDE.md` (or a project's `CLAUDE.md`) in an editor and paste the block yourself. No installer or agent edits this file for you.
@@ -332,7 +346,7 @@ Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`. The kill s
 
 ## 12. Rollback
 
-1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form, and the skill settings if you added them), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
+1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form, and the skill settings and secret file rules if you added them), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
 2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `memorize-clear.md`, `retro-review.md`, `review-reminder.md`, `explain.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 8 hook files, `explain_guard.py`, `skill_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
 3. If you did Step 9, delete the pasted block from your `CLAUDE.md`. If you did Step 14, also follow its "Remove" part.
 4. Optionally delete the data or the whole `<CLAUDE_HOME>\agent-stack` folder (not recoverable).
