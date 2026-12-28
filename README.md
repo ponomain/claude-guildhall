@@ -28,7 +28,7 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 | `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai` and `web`; no hooks | no |
 | `web` | 2 agents and 1 skill (`ai-app-security`) for JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls; no hooks | no |
 | `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review`, a weekly review reminder (`/review-reminder off` stops it) | yes |
-| `guard` | checks on GitHub writes and destructive commands; asks before a command runs a file from a skill folder or installs a skill, and before changes to agents, skills, commands and the stack's own hooks; Claude must explain a shell command before you are asked to approve it (`/explain off` stops it) | yes |
+| `guard` | checks on GitHub writes and destructive commands; asks before risky commands such as installing packages or reading secret files, before a command runs a file from a skill folder or installs a skill, and before changes to agents, skills, commands and the stack's own hooks; its questions start with `🔴 DANGER:` unless they are only about ordinary GitHub writes or package installs; Claude must explain a shell command before you are asked to approve it (`/explain off` stops it) | yes |
 | `tokens` | token report per session, `/token-review`; adds `logging` | no |
 
 `jvm`, `local-ai`, `llm-app` and `web` also install `/commit` and one shared agent, `prompt-engineer`, which writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, agent definitions).
