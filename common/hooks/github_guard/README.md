@@ -28,6 +28,8 @@ The guard asks before these shell commands:
 The guard asks before Edit/Write/NotebookEdit or a shell command changes, moves or deletes:
 
 - `.claude/agents`, `.claude/skills` and `.claude/commands`, in your home folder or any project;
+- `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` in any folder, in any letter case, and everything in `.claude/rules`;
+- everything in `.git/hooks`: git runs these programs by itself;
 - any `.mcp.json` and `.claude.json`, also through `claude mcp add` and `claude mcp remove`;
 - in `.claude/agent-stack`: `hooks`, `DELEGATION.md` (launch rules), `data-dir.txt`, `ai-log-exclude.txt` and `OFF` (they decide what is logged and where), `explain-mode.txt` (who must explain commands), `install-manifest.json` and `backup` (uninstall deletes and restores files by them).
 
@@ -39,13 +41,13 @@ Recognized changes, when the command names the path:
 - `git` `checkout`, `restore`, `rm`, `mv`, `clean`, `clone`, `pull`, `apply` and `stash`, and `--output` of any `git` command;
 - inline `python -c` or `node -e` code with the path and a recognized write, such as `open(path, 'w')`, `unlink`, `copy` or `os.system('rm ...')`.
 
-Deleting, moving, unpacking into, `git` changes to and `find -delete` in the whole `.claude` or `.claude/agent-stack` folder also ask. Copying into one of them asks when a copied name is protected or cannot be told (`cp -r template/* ~/.claude/`).
+Deleting, moving, unpacking into, `git` changes to and `find -delete` in the whole `.claude` or `.claude/agent-stack` folder also ask, and so do all of these except `git` changes for the whole `.git` folder. Copying into one of them asks when a copied name is protected or cannot be told (`cp -r template/* ~/.claude/`), and so does copying a `.git` folder into a folder written as `.` or with a slash at the end.
 
 It also asks before a command, other than a reader or `git`, that names `explain_guard.py` and after it `off`, `subagents` or a variable.
 
 The guard follows relative paths after `cd` with a literal folder, `git -C` for `--output`, brace lists (`.claude/{agents,skills}`), variables set in the same command as `D=...` or `$D = ...`, `for f in ...`, and `... | Remove-Item` or `| xargs rm` right after a command that names the path.
 
-Silent: reading, listing and copying from these paths, running scripts in them, `git status`, `diff`, `log`, `add` and `commit`, `mkdir` and `touch` (except creating `OFF`), and the notes and reports the slash commands write under `.claude/agent-stack`.
+Silent: reading, listing and copying from these paths, running scripts in them, `git status`, `diff`, `log`, `add` and `commit`, `mkdir` and `touch` (except creating `OFF`), a protected name in a commit or stash message, in text being written or in a `sed` script, and the notes and reports the slash commands write under `.claude/agent-stack`.
 
 ## Known limitations
 - An unknown command counts as a reader, so these changes to protected paths are missed:
@@ -58,8 +60,9 @@ Silent: reading, listing and copying from these paths, running scripts in them, 
   - a folder set by a wrapper: `env -C .claude/agents git diff --output=x.md`;
   - `explain_guard.py` named by a wildcard, or given its mode through a pipe (`echo off | xargs python explain_guard.py`);
   - a wildcard above the folder (`.claude/*/x.md`), an 8.3 short name or an existing link;
-  - copying a whole `.claude` folder or an `.mcp.json` to a named project folder (`cp -r x/.claude other-project`), and `ln` or `chmod -R` on `.claude` itself.
-- It can ask when nothing important changes: `git rm --cached`, `git restore --staged` or `git clean -n` on a protected path, `git checkout x.y` where `x.y` is a branch whose name ends like a file extension, `git reset --hard` with nothing to lose, `cat .env` in a loop that only loads variables, `chmod` on a skill script, or `git checkout` while the current folder is `.claude` or inside a skill.
+  - an instruction file named only by a wildcard (`rm CLAUDE*`, `cp template/* .`), hooks of submodules (`.git/modules/x/hooks`), and `git config core.hooksPath`, which makes git use hooks from another folder;
+  - copying a whole `.claude` or `.git` folder, a `CLAUDE.md` or an `.mcp.json` to a named project folder (`cp -r x/.claude other-project`), and `ln` or `chmod -R` on `.claude` itself.
+- It can ask when nothing important changes: `git rm --cached`, `git restore --staged` or `git clean -n` on a protected path, `git add .claude/CLAUDE.md`, inline code or a `perl -pi` script that writes another file and only mentions a protected name, `git checkout x.y` where `x.y` is a branch whose name ends like a file extension, `git reset --hard` with nothing to lose, `cat .env` in a loop that only loads variables, `chmod` on a skill script, or `git checkout` while the current folder is `.claude` or inside a skill.
 - It asks about a command that is too large to inspect: over 300,000 characters, with thousands of long paths or variable values, with a current folder path over 1,024 characters after `cd`, or with more than 30 nested wrappers such as `sudo`. In such a command a recursive delete of a relative path or a wildcard can give "ask" instead of "deny"; behind many nested wrappers a delete of your home folder or a forced push is still denied.
 - `git`/`gh` aliases defined in config (`git p` -> push, `gh myalias`) are out of scope.
 - Script files (`bash deploy.sh`, `powershell -File x.ps1`, `python x.py`, `make`) are not inspected; neither are writes from other languages (e.g. `shutil.rmtree`, `requests.post`), `find -delete` outside the protected paths, or a command name hidden in a variable (only asks if args look like GitHub).

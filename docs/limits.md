@@ -15,6 +15,7 @@ A skill or plugin can bring scripts, an MCP server is a program or service that 
 - The skill guard asks before a skill's script runs, but not for plugin folders or for a script copied elsewhere first. If its own script crashes or times out, the command goes through ([limits](hook-schema.md#6-skill-guard-skill_guardpy-pretooluse)).
 - `!` shell lines in a skill or command run without any guard check. Answer yes when the installer offers to turn them off; a project's `settings.local.json` can turn them on again ([skill settings](install-common.md#skill-settings)).
 - The guard asks before `claude plugin install`, but not before `/plugin` in the chat, and it does not look at what the plugin contains.
+- No hook reads what an instruction file says. `git clone`, `git pull` or unpacking an archive can bring a `CLAUDE.md`, `AGENTS.md` or `.claude/rules` into a project without a question.
 
 ## Packages
 
@@ -59,6 +60,8 @@ Commit often, and keep a backup that commands on this computer cannot delete.
 
 The guard asks before recognized commands that create or change scheduled tasks, services, `Run` registry keys, the Startup folder, permanent environment variables or the PowerShell profile, and before commands that weaken Defender or the firewall. It misses the same changes made through WMI, `.reg` content it cannot see, an installer or a script, and the Edit and Write tools can change the PowerShell profile or the Startup folder without a question from it.
 
+It has no rule for `vssadmin`, `wevtutil`, `net user`, `mshta`, `rundll32`, a download with `certutil`, or running a program that was just downloaded.
+
 ## Memory files
 
 Claude's memory files are loaded into later sessions, so a false or planted instruction there keeps working. The guard does not ask before they are written. Read them from time to time.
@@ -67,9 +70,11 @@ Claude's memory files are loaded into later sessions, so a false or planted inst
 
 Run it in a virtual machine or on another isolated computer. Claude Code's built-in sandbox works on macOS, Linux and WSL2 but not on native Windows, and it is not a security boundary either.
 
-## Browser and computer-use tools
+## Web, browser and computer-use tools
 
-These tools act in the sessions you are logged in to, so a wrong click can send, buy or delete as you. The guard does not check them, nor MCP tools other than GitHub's. Log out of accounts the task does not need, or use a separate browser profile.
+Browser and computer-use tools act in the sessions you are logged in to, so a wrong click can send, buy or delete as you. The guard does not check them, nor MCP tools other than GitHub's. Log out of accounts the task does not need, or use a separate browser profile.
+
+WebFetch and WebSearch are not checked either. Any tool that opens a URL or sends a search query can carry data out in it.
 
 ## Approving without reading
 
@@ -81,7 +86,7 @@ Some approvals are only instructions to the agents, with no hook behind them, su
 
 - It does not look inside script files, code in other programming languages, or `git` and `gh` aliases.
 - It recognizes risky commands by name and options. A command it does not know passes silently.
-- It asks before recognized changes to agents, skills, commands, MCP server lists, `.claude` settings and the stack's own hooks. It does not see changes made by a script or another program, and it misses many bulk edits, less common commands and variable forms ([full list](../common/hooks/github_guard/README.md#known-limitations)).
+- It asks before recognized changes to instruction files (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/rules`), agents, skills, commands, MCP server lists, `.claude` settings, `.git/hooks` and the stack's own hooks. It does not see changes made by a script or another program, and it misses many bulk edits, less common commands and variable forms ([full list](../common/hooks/github_guard/README.md#known-limitations)).
 - If it crashes or times out, file edits still go through. On Claude Code below 2.1.295 shell commands do too.
 - If its script file goes missing, shell commands and file edits are all blocked until you edit `settings.json` by hand ([Rollback](install-common.md#12-rollback)).
 - It does not control hooks you added yourself. One that logs prompts into any repository with a marker line can write them into a client's repository, so check the `hooks` section of `settings.json` before working on client code.

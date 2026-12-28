@@ -46,6 +46,10 @@ class ReadTarget(str):
     """File after `<`: the command reads it."""
 
 
+class Mention(str):
+    """An argument that is text or an exclusion: a path in it is not a file the command changes."""
+
+
 class Cmd:
     __slots__ = ("words", "redirs", "sep", "dialect")
 
@@ -557,11 +561,22 @@ PERSISTENT = re.compile(
     r"(?:^|[/\s'\"=:,;(\[])(?:\.claude/(?:agents|skills|commands|agent-stack/(?:hooks|backup|off|delegation\.md|"
     r"data-dir\.txt|ai-log-exclude\.txt|explain-mode\.txt|install-manifest\.json))|\.mcp\.json|\.claude\.json)(?!\.?[\w-])")
 PERSISTENT_PARENT = re.compile(r"(?:^|[/=])\.claude(?:/agent-stack)?(?:/\*+)?$")
-PERSISTENT_NAMES = ("agents", "skills", "commands", "agent-stack", "hooks", "backup", "off", "delegation.md",
-                    "data-dir.txt", "ai-log-exclude.txt", "explain-mode.txt", "install-manifest.json")
+PERSISTENT_NAMES = ("agents", "skills", "commands", "rules", "agent-stack", "hooks", "backup", "off",
+                    "delegation.md", "data-dir.txt", "ai-log-exclude.txt", "explain-mode.txt", "install-manifest.json")
 KILL_FILE = re.compile(r"\.claude/agent-stack/off(?!\.?[\w-])")  # its mere existence stops all logging
 PERSISTENT_REASON = ("shell command changes agents, skills, commands, MCP servers or this stack's own files, "
                      "which later sessions load")
+# Text an agent has read can talk it into writing these in any project. Group 1: instruction files.
+INSTRUCTION_NAMES = ("claude.md", "claude.local.md", "agents.md")
+PLANTED = re.compile(r"(?:^|[/\s'\"`=:,;(\[>])(?:((?:claude(?:\.local)?|agents)\.md(?!\.?[\w/-])|"
+                     r"\.claude/rules(?!\.?[\w-]))|\.git/hooks(?!\.?[\w-]))")
+GIT_FOLDER = re.compile(r"(?:^|[/=])\.git(?:/\*+)?$")
+INSTRUCTION_FILE = ("an instruction file (CLAUDE.md, CLAUDE.local.md, AGENTS.md or .claude/rules), "
+                    "which later agent sessions can follow")
+GIT_HOOK = "git hooks (.git/hooks), programs that git runs by itself on commands such as commit"
+# Options followed by text or by a name to leave alone, for a command or a git subcommand.
+MENTION_OPTIONS = {"sed": ("-e", "--expression"), "rsync": ("--exclude",), "tar": ("--exclude",),
+                   "clean": ("-e", "--exclude"), "stash": ("-m", "--message")}
 EXPLAIN_SCRIPT = "explain_guard"
 WEAKER_MODE = re.compile(r"(?<!\w)(?:off|subagents)(?!\w)|[$%]")  # a variable can hold either word
 STACK_HOOKS = ".claude/agent-stack/hooks/"
@@ -582,7 +597,8 @@ CODE_WRITES = re.compile(r"write|unlink|remove|rmtree|rename|os\.replace|copy|mo
 # Shell commands started from inline code: a way to start one, and a command that changes files.
 CODE_SHELL = re.compile(r"system|popen|subprocess|child_process|exec|spawn", re.I)
 CODE_SHELL_CHANGES = re.compile(r"['\"`;&|]\s*(?:sudo\s+)?(?:rm|rmdir|rd|del|erase|mv|ren|cp|tee|ln|dd|chmod|sed\s+-i|"
-                                r"set-content|out-file)(?![\w-])|>\s*['\"]?[\w.~/$%:-]*\.(?:claude|mcp)", re.I)
+                                r"set-content|out-file)(?![\w-])|>\s*['\"]?[\w.~/$%:-]*"
+                                r"(?:\.(?:claude|mcp|git[\\/])|claude\.(?:local\.)?md|agents\.md)", re.I)
 # Options of each command that take a path, for values written without a space (`-o.claude/x`).
 PATH_OPTIONS = {"curl": "o", "wget": "OP", "tar": "Cf", "unzip": "d", "patch": "do",
                 "cp": "t", "mv": "t", "ln": "t", "install": "t"}
@@ -1058,15 +1074,50 @@ def _git_folder(options):
     return "".join(parts)
 
 
+def _first(reasons):
+    return next(filter(None, reasons), None)
+
+
+def _protects(path, word, parent):
+    """Why changing the normalized `path`, taken from `word`, needs a question, or None."""
+    if PERSISTENT.search(path) or parent and PERSISTENT_PARENT.search(path):
+        return PERSISTENT_REASON
+    if isinstance(word, Mention):
+        return None
+    m = PLANTED.search(path)
+    if m or parent and GIT_FOLDER.search(path):
+        return "shell command changes " + (INSTRUCTION_FILE if m and m[1] else GIT_HOOK)
+    return None
+
+
 def _persistent(word, ctx, parent=False):
-    """Whether `word` names a PERSISTENT path (with `parent`, also a folder that holds them all)."""
-    path = _resolved(word, ctx)
-    return bool(PERSISTENT.search(path) or parent and PERSISTENT_PARENT.search(path))
+    """Why changing the path `word` needs a question (with `parent`, also a folder that holds such paths), or None."""
+    return _protects(_resolved(word, ctx), word, parent)
+
+
+def _mark_mentions(name, args):
+    """`args` with exclusions, messages and `sed` scripts turned into Mention."""
+    if name == "git":
+        k = _git_subcommand(args)
+        name = args[k].lower() if k is not None else name
+    options = MENTION_OPTIONS.get(name, ("-exclude",) if name in DELETERS | MOVERS else ())
+    if not options:
+        return args
+    marked = [prev in options or prev.lower() == "-exclude" in options
+              or "--exclude" in options and a.startswith("--exclude=") for prev, a in zip([""] + args, args)]
+    if name == "sed":
+        first = next((k for k, a in enumerate(args) if not a.startswith("-")), 0)
+        # With a script attached to its option the first operand is already a file.
+        if args and not any(re.match(r"-[a-zA-Z]*[ef].|--[ef][a-z-]*=", a) for a in args[:first]):
+            marked[first] = True
+        marked = [m and not re.search(r"w\s", a) for m, a in zip(marked, args)]  # `w file` in a script writes
+    return [Mention(a) if m else a for m, a in zip(marked, args)]
 
 
 def _written_by_powershell(args):
     """Path arguments of Set-Content and its relatives, without the text being written."""
     out, positional = [], 0
+    named = any(a.lower() in ("-path", "-literalpath", "-filepath") for a in args)  # then the rest is the text
     for prev, a in zip([""] + args, args):
         if a.startswith("-"):
             out.append(a)
@@ -1076,7 +1127,7 @@ def _written_by_powershell(args):
         else:
             positional += 1
             if positional == 1:
-                out.append(a)
+                out.append(Mention(a) if named else a)
     return out
 
 
@@ -1091,29 +1142,31 @@ def _copy_changes(name, args, ctx):
         (a.split("=", 1)[1] for a in options if a.startswith("--target-directory=")), None)
     if dest is None:
         dest = values.pop() if len(values) > 1 else "."
-    if any(_persistent(a, ctx) for a in options + [dest]):
-        return True
+    why = _first(_persistent(a, ctx) for a in options + [dest])
+    if why:
+        return why
     folder = _resolved(dest, ctx)
-    holds = PERSISTENT_PARENT.search(folder)
+    holds = PERSISTENT_PARENT.search(folder) or GIT_FOLDER.search(folder)
     # `cp -r template/.claude .` names the target only through its source.
     if not holds and not re.search(r"(?:^|[\\/])(?:\.{1,2}|)$", _expand(dest, ctx)):
-        return False
-    return any(_lands_on_persistent(source, folder, holds, name == "xcopy" or "-T" in options, ctx)
-               for v in values if v != dest for source in (_expand(v, ctx).split() if "$" in v else [v]))
+        return None
+    contents = name == "xcopy" or "-T" in options  # once: per value it made a long command outlast the hook timeout
+    return _first(_lands_on_persistent(source, folder, holds, contents, ctx)
+                  for v in values if v != dest for source in (_expand(v, ctx).split() if "$" in v else [v]))
 
 
 def _lands_on_persistent(source, folder, holds, contents, ctx):
-    """Whether copying `source` into `folder` writes a PERSISTENT path; with `contents`, what is inside it is copied."""
+    """Why copying `source` into `folder` needs a question, or None; with `contents`, what is inside it is copied."""
     base = re.split(r"[\\/]", source.rstrip("\\/"))[-1].lower()
     if not _spend(ctx, 40 + len(folder) + len(base)):
-        return False
+        return None
     names = [base]
     if holds:
         if contents or source.endswith(("/", "\\")) or base in (".", "..") or "{" in base or len(base) > 255:
             base = "*"  # the names are unknown, or no file can have this one
         if any(ch in base for ch in "*?[") and _spend(ctx, 2000):  # compiling a pattern is slow
             names += [n for n in PERSISTENT_NAMES if fnmatch.fnmatchcase(n, base)]
-    return any(PERSISTENT.search(p) or PERSISTENT_PARENT.search(p) for p in (folder + "/" + n for n in names))
+    return _first(_protects(folder + "/" + n, source, True) for n in names)
 
 
 def _not_excluded(args):
@@ -1122,9 +1175,9 @@ def _not_excluded(args):
 
 
 def _changes_persistent(words, ctx):
-    """Whether a command writes, moves or deletes a PERSISTENT path. Unknown commands count as readers."""
+    """Why a command that writes, moves or deletes a path needs a question, or None. Unknown commands count as readers."""
     name = norm_name(words[0])
-    args = _split_path_options(name, words[1:])
+    args = _mark_mentions(name, _split_path_options(name, words[1:]))
     # A change to one of `folders` changes everything in it; `created` matters only for KILL_FILE.
     targets, folders, created = [], [], []
     if name in COPIERS:
@@ -1154,7 +1207,7 @@ def _changes_persistent(words, ctx):
         k = _git_subcommand(args)
         if k is not None and args[k].lower() in GIT_CHANGERS:
             targets = args[:k] + args[k + 1:] + ["."]
-            folders = _not_excluded(targets)
+            folders = [Mention(a) for a in _not_excluded(targets)]  # git does not write hooks into `.git`
         else:
             outputs = [a.removeprefix("--output=") for prev, a in zip([""] + args, args)
                        if prev == "--output" or a.startswith("--output=")]
@@ -1179,34 +1232,39 @@ def _changes_persistent(words, ctx):
                 # Not `-path ./.claude -prune`: a pattern can also name what to leave alone.
                 named = [r for r in args[:k] if not r.startswith("-") and _persistent(r, ctx)]
                 inner = args[k + 1:] + named + roots
-                if norm_name(inner[0]) != "find" and _changes_persistent(inner, ctx):  # no unbounded recursion
-                    return True
+                why = norm_name(inner[0]) != "find" and _changes_persistent(inner, ctx)  # no unbounded recursion
+                if why:
+                    return why
                 break
     elif name == "claude":
-        return args[:1] == ["mcp"] and args[1:2] != [] and args[1].startswith(("add", "remove"))
+        adds = args[:1] == ["mcp"] and args[1:2] != [] and args[1].startswith(("add", "remove"))
+        return PERSISTENT_REASON if adds else None
     elif INLINE_CODE.fullmatch(name):
         code = _inline_code(args)
         targets = [a for a in code if CODE_WRITES.search(a) or CODE_SHELL.search(a) and CODE_SHELL_CHANGES.search(a)]
         created = [a for a in code if re.search(r"touch|mkdir", a, re.I)]
-    return (any(_persistent(t, ctx) for t in targets) or any(_persistent(f, ctx, parent=True) for f in folders)
-            or any(KILL_FILE.search(_resolved(c, ctx)) for c in created))
+    return (_first(_persistent(t, ctx) for t in targets) or _first(_persistent(f, ctx, parent=True) for f in folders)
+            or (PERSISTENT_REASON if any(KILL_FILE.search(_resolved(c, ctx)) for c in created) else None))
 
 
 def _sensitive_flow(cmds, ctx):
     """Deletes and moves that get their path from the command before them."""
-    piped = False
+    piped = None
     for k, c in enumerate(cmds):
         name = norm_name(c.words[0]) if c.words else ""
         names = {norm_name(w) for w in c.words} if name == "xargs" else {name}
         before = cmds[k - 1] if k else None
         joined = name == "join-path" and before and before.sep == "(" and before.words and norm_name(
             before.words[0]) in DELETERS | MOVERS | CONTENT_WRITERS
-        if piped and names & (DELETERS | MOVERS) or joined and any(_persistent(w, ctx) for w in c.words):
-            ctx.danger(PERSISTENT_REASON)
-        if c.sep == "|" and any(_persistent(w, ctx) for w in _with_braces(c.words[1:], ctx)):
-            piped = True
+        why = piped if names & (DELETERS | MOVERS) else None
+        why = why or joined and _first(_persistent(w, ctx) for w in c.words)
+        if why:
+            ctx.danger(why)
+        found = c.sep == "|" and _first(_persistent(w, ctx) for w in _with_braces(c.words[1:], ctx))
+        if found:
+            piped = found
         elif c.sep not in ("|", "{", "}", "(", ")"):
-            piped = False
+            piped = None
 
 
 def _only_names_hooks(name, args):
@@ -1249,9 +1307,10 @@ def _sensitive(words, redirs, ctx):
     if words and name not in READONLY_CMDS and (hit(words[0]) or any(hit(a, k) for k, a in enumerate(args))):
         ctx.danger("shell command touches Claude settings/hooks/guard/workflow file")
         return
-    if any(not isinstance(r, ReadTarget) and _persistent(r, ctx) for r in redirs) or (
-            words and _changes_persistent(words, ctx)):
-        ctx.danger(PERSISTENT_REASON)
+    why = _first(_persistent(r, ctx) for r in redirs if not isinstance(r, ReadTarget)) or (
+        words and _changes_persistent(words, ctx))
+    if why:
+        ctx.danger(why)
     if words and _weakens_explanations(name, words, ctx):
         ctx.danger("switches off or narrows the check that commands are explained")
 
@@ -1779,6 +1838,10 @@ def _file_tool(tool_input, ctx):
     elif PERSISTENT.search(n):
         ctx.danger("edit of an agent, skill, command, MCP server list or this stack's own files, "
                    "which later sessions load, needs your approval")
+    elif parts[-1].partition(":")[0] in INSTRUCTION_NAMES or "/.claude/rules/" in "/" + n:
+        ctx.danger("edit of %s, needs your approval" % INSTRUCTION_FILE)
+    elif "/.git/hooks/" in "/" + n:
+        ctx.danger("edit of %s, needs your approval" % GIT_HOOK)
 
 
 def decide(payload):
