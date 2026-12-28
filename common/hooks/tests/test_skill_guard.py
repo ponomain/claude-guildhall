@@ -78,7 +78,8 @@ class SkillGuardTests(unittest.TestCase):
                      "cat .claude/skills/x/data.json | python -c 'import sys'", "python -m json.tool .claude/skills/x/a.json",
                      "npx prettier --check .claude/skills/x/run.js", "npx skills list", "npm install -g skills",
                      "python ~/.claude/plugins/cache/demo/1.0/skills/x/run.py", "python skills/run.py",
-                     "cd .claude/skills/x && python C:/Work/demo/run.py", "echo 'unterminated"],
+                     "cd .claude/skills/x && python C:/Work/demo/run.py", "echo 'unterminated",
+                     "git reset --hard; gh pr create; npm i demo; cat .env"],
             "PowerShell": [r"Get-Content .claude\skills\x\run.ps1", r"$t = Get-Content -Raw .claude\skills\x\run.ps1",
                            r"Start-Job -FilePath tools\a.ps1 -ArgumentList .claude\skills\x\SKILL.md",
                            r"Get-ChildItem .claude\skills | % { $_.Name }", r"$p -like '*.claude\skills\*'",
@@ -108,13 +109,14 @@ class SkillGuardTests(unittest.TestCase):
             hooks = Path(tmp) / "agent-stack" / "hooks"
             (hooks / "github_guard").mkdir(parents=True)
             shutil.copy(HOOKS / "skill_guard.py", hooks)
-            self.assertIn("guard error", run(payload("echo ok"))["permissionDecisionReason"], "parser missing")
+            mark = "\U0001f534 DANGER: Skill guard: "
+            self.assertIn(mark + "guard error", run(payload("echo ok"))["permissionDecisionReason"], "parser missing")
             shutil.copy(HOOKS / "github_guard" / "github_guard.py", hooks / "github_guard")
             self.assertIsNone(run(payload("echo ok")))
             asked = run(payload("python .claude/skills/x/run.py"))
             self.assertEqual(("PreToolUse", "ask"), (asked["hookEventName"], asked["permissionDecision"]))
-            self.assertIn(".claude/skills/x/run.py", asked["permissionDecisionReason"])
-            self.assertEqual("ask", run(b"not json")["permissionDecision"])
+            self.assertEqual(mark + "runs a file from a skill folder: .claude/skills/x/run.py", asked["permissionDecisionReason"])
+            self.assertIn(mark + "guard error", run(b"not json")["permissionDecisionReason"])
 
 
 if __name__ == "__main__":

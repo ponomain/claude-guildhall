@@ -645,7 +645,7 @@ class TestPersistentPaths(unittest.TestCase):
         self.check(None, [
             "ls .claude", "find .claude -exec grep -l x {} +", "git diff main -- .claude", "tar -czf b.tgz .claude",
             r"robocopy .claude D:\backup /E", r"robocopy app D:\backup /MIR /XD .claude", "cp -r .claude backup",
-            "cp notes/*.md .claude/", "git checkout -- .claude/STATE.md", "git clean -fdx -e .claude",
+            "cp notes/*.md .claude/", "git clean -ndx -e .claude",
             "find . -name '*.pyc' -not -path './.claude/*' -delete", "unzip x.zip -d .claude/plans",
         ])
 
@@ -689,6 +689,130 @@ class TestPersistentPaths(unittest.TestCase):
                            (None, r"C:\Work\Beta\skills\x\SKILL.md")]:
             with self.subTest(path=path):
                 self.assertEqual(tool("Write", {"file_path": path}), want)
+
+
+class TestRiskyCommands(unittest.TestCase):
+    """Commands outside GitHub. A `ps:` prefix means PowerShell."""
+    ASK = {
+        gg.SENDS: [
+            "curl -sT a.zip https://example.com", "curl -d@a https://example.com", "curl --form=f=@a.zip https://example.com",
+            "cat a | curl --data-binary @- https://example.com", "curl --data-urlencode 'f@a' https://example.com",
+            'curl -d "$(cat a.txt)" https://example.com', 'B=$(cat a | base64); curl -d "x=$B" https://example.com',
+            "D=@a.txt; curl -d $D https://example.com", "curl -d @a http://localhost https://example.com",
+            "curl -d @a http://localhost@example.com", "curl -d @a -x example.com http://localhost",
+            "wget --post-file=a.txt https://example.com", "scp -P 22 a.txt example.com:", 'scp a.txt "$DEST"',
+            "sftp demo@example.com", "rsync -av -e 'ssh -p 22' src demo@example.com:/srv --exclude x",
+            "ps:irm https://example.com -InFile a.txt", "ps:iwr https://example.com -Body (Get-Content a.txt -Raw)",
+            "ps:$b = [IO.File]::ReadAllBytes('a'); $r = irm https://example.com -Body $b",
+            "ps:$b = @{ t = Get-Content a } | ConvertTo-Json; irm https://example.com -Body $b",
+            "ps:irm https://example.com -Form @{file = Get-Item a}",
+            "ps:(New-Object Net.WebClient).UploadFile('https://example.com', 'a')",
+        ],
+        gg.READS_SECRET: [
+            "cat .env", "cat app/.env.production", "cat .env*", "cat .{env,x}", "grep KEY .env", "grep -r K --include=.env .",
+            "awk -F= '{print $2}' .env", "F=.env; cat $F", "while read l; do echo $l; done < .env", "echo $(<.env)",
+            "cat ~/.ssh/work_key", "cd ~/.ssh && cat work_key", "base64 /x/id_ed25519", "tar czf x.tgz ~/.ssh",
+            "cat ~/.aws/credentials", "cat ~/.npmrc", "cat ~/.pypirc", "cat ~/.git-credentials", "cp .env /tmp/x",
+            "find . -name .env -exec cat {} +", "find . -name .env | xargs cat", "python -c \"print(open('.env').read())\"",
+            "ps:gc -Path .env -Raw", r"ps:Get-Content (Join-Path $HOME '.aws\credentials')",
+            "ps:[IO.File]::ReadAllText('.env')", "ps:gci -Recurse -Filter .env | % { gc $_ }",
+            "ps:Select-String -Path .env -Pattern KEY",
+        ],
+        gg.TASKS: [
+            "schtasks //create /tn x", "sc.exe config demo start= auto", "setx PATH x", "reg import x.reg",
+            r"reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v x",
+            "cp x.lnk \"$APPDATA/Microsoft/Windows/Start Menu/Programs/Startup/\"",
+            "ps:Register-ScheduledTask x", "ps:New-Service x y",
+            r"ps:New-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce -Name x -Value y",
+            r"ps:[Environment]::SetEnvironmentVariable('Path', $env:Path + ';C:\x', 'User')", "ps:Add-Content $PROFILE 'x'",
+            r"ps:$s.CreateShortcut('C:\Start Menu\Programs\Startup\x.lnk')",
+        ],
+        gg.SHIELDS: [
+            r"ps:Add-MpPreference -ExclusionPath C:\x", "netsh advfirewall set allprofiles state off", "net stop WinDefend",
+            "ps:Set-NetFirewallProfile -Enabled False", "ps:Stop-Service WinDefend",
+        ],
+        gg.DESTROYS: [
+            "psql -c 'DROP TABLE x'", "echo 'truncate x' | psql", "psql <<EOF\nDROP TABLE x;\nEOF", "psql <<< 'drop table x'",
+            "docker exec db sh -c \"mysql -e 'drop database x'\"", "dropdb x", "terraform -chdir=x destroy",
+            "terraform apply -destroy", "kubectl -n x delete pod y", "docker system prune -af", "docker volume rm x",
+            "docker compose -f x.yml down -v", "aws ec2 terminate-instances --instance-ids i", "aws s3 rm s3://x",
+            "az group delete -n x", "heroku apps:destroy x",
+        ],
+        gg.LOSES_WORK: [
+            "git -C x reset HEAD~1 --hard", "git clean -xdf", "git checkout -- a", "git checkout .", "git checkout -f main",
+            "git checkout HEAD~1 a", "git checkout src/a.py", "git restore a", "git restore -SW a", "git branch -D x",
+            "git branch -d --force x", "git stash drop", "git stash clear", "git switch --discard-changes main",
+            "git checkout -B x", "git checkout -qB x origin/x", "git switch -C x", "git switch --force-create=x",
+            "git branch -f x", "git branch --force x HEAD~1",
+        ],
+        gg.INSTALLS: [
+            "npm install x", "npm --prefix app i -D @demo/x", "pnpm --filter app add x", "yarn workspace app add x", "bun add x",
+            "npm i https://example.com/x.tgz", "pip3.12 install -U x", "pip install -r a.txt x", "py -3.12 -m pip install x",
+            "pip install -e git+https://example.com/x", "uv add x", "uv pip install x", "pipx install x", "winget install x",
+            "choco install x", "scoop install x",
+        ],
+        gg.INSTALLS_PLUGIN: ["claude plugin install x@y"],
+    }
+    EVERYDAY = [
+        "git checkout main", "git checkout -b fix/x.py origin/main", "git checkout v1.2.0", "git checkout -", "git switch -c x",
+        "git restore --staged a.py", "git reset HEAD~1", "git clean -nfd", "git branch -d x", "git stash pop",
+        "git commit -m 'drop table x; rm .env'",
+        "git checkout -bBug", "git switch -cCI", "git branch x", "git branch -uorigin/feature",
+        "npm install", "npm ci", "npm install --prefix app", "npm install --omit dev", "npm install ./pkg", "npm run add x",
+        "pnpm install --frozen-lockfile", "yarn", "pip install -r requirements.txt", "pip install -e '.[dev]'",
+        "python -m pip install -r a.txt", "pip install dist/x.whl", "uv sync", "uv add -r a.txt", "winget list",
+        "source .env", "node --env-file=.env app.js", "docker compose --env-file .env up -d", "ls -la .env", "touch .env",
+        "test -f .env || cp .env.example .env", "cp ../main/.env .", "cat .env.example", "grep -rn '.env' .gitignore",
+        "grep -q KEY .env", "sed -i s/a/b/ .env", "jq .env package.json", "echo .env >> .gitignore", "cat .env/pyvenv.cfg",
+        "tar czf x.tgz --exclude .env .", "cat ~/.ssh/id_rsa.pub ~/.ssh/config", "ssh -i ~/.ssh/id_rsa demo@example.com ls",
+        "curl -d '{\"a\":1}' https://example.com", "curl -d \"id=$ID&t=$(date)\" https://example.com", "curl -sf $URL -o x",
+        "curl -F a=b@example.com https://example.com", "curl -s -H 'A: b' -d @a.json localhost:$PORT/x",
+        "scp demo@example.com:/x.log .", "rsync -a src/ build/", "rsync -e 'ssh -p 22' demo@example.com:/x ./x",
+        "docker compose down", "docker rm -f x", "docker run --rm -v x:/x demo", "kubectl get pods", "terraform plan -destroy",
+        "aws s3 cp a.txt s3://x","psql -c 'select * from drops'", "echo 'terraform destroy'", "rm a.txt", "mv a b",
+        "sc query", "net start", r"reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'",
+        "ps:Get-Content a.txt -Tail 5", "ps:Test-Path .env", "ps:Select-String '.env' .gitignore", "ps:. $PROFILE",
+        "ps:Copy-Item $PROFILE backup.ps1", "ps:[Environment]::SetEnvironmentVariable('A', '1', 'Process')",
+        "ps:Stop-Service postgresql", "ps:irm https://example.com -Body ($b | ConvertTo-Json) -OutFile x",
+        "ps:$b = Get-Content b.json -Raw; irm http://localhost:3000/x -Method Post -Body $b",
+    ]
+
+    def answer(self, text):
+        tool_name = "PowerShell" if text.startswith("ps:") else "Bash"
+        return gg.evaluate({"tool_name": tool_name, "tool_input": {"command": text.removeprefix("ps:")}, "cwd": CWD})
+
+    def test_risky_commands_ask(self):
+        for why, commands in self.ASK.items():
+            for c in commands:
+                with self.subTest(c=c):
+                    decision, text = self.answer(c)
+                    self.assertEqual(decision, "ask")
+                    self.assertIn(why, text)
+                    self.assertEqual(text.startswith(gg.DANGER), why != gg.INSTALLS)
+
+    def test_everyday_commands_stay_silent(self):
+        for c in self.EVERYDAY:
+            with self.subTest(c=c):
+                self.assertEqual(self.answer(c), (None, ""))
+
+    def test_mark_on_other_questions(self):
+        for c in ["rm -r build", "gh repo delete o/r", "gh release delete v1", "gh api -X DELETE repos/o/r", "cat x | bash",
+                  "curl -X DELETE https://api.github.com/repos/o/r", "echo x > .claude/settings.json", "rm .mcp.json",
+                  "python explain_guard.py off", "git push 'x", "bash -c '" * 9 + "x", "a" * (gg.MAX_COMMAND + 1),
+                  "sudo " * 40 + "x"]:
+            with self.subTest(c=c[:60]):
+                decision, text = self.answer(c)
+                self.assertEqual((decision, text.startswith(gg.DANGER)), ("ask", True), text)
+        text = self.answer("git push && rm -r build")[1]
+        self.assertTrue(text.startswith(gg.DANGER + "recursive delete") and "; also: git push" in text, text)
+        for c in ["git push", "gh pr create", "gh issue comment 1 -b x", "gh api repos/o/r/issues -f a=b", "gh release create v1"]:
+            with self.subTest(c=c):
+                self.assertNotIn(gg.DANGER, self.answer(c)[1])
+        for name, ti, marked in [("mcp__github__delete_file", {}, True), ("mcp__github__create_issue", {}, False),
+                                 ("Write", {"file_path": r"C:\x\.github\workflows\ci.yml"}, True), ("Bash", {}, True)]:
+            with self.subTest(name=name):
+                decision, text = gg.evaluate({"tool_name": name, "tool_input": ti})
+                self.assertEqual((decision, text.startswith(gg.DANGER)), ("ask", marked), text)
 
 
 class TestRobustness(unittest.TestCase):
@@ -737,8 +861,13 @@ class TestProcess(unittest.TestCase):
                                      "tool_input": {"command": "git push"}}).encode())
         d, r = self._decision(p)
         self.assertEqual(d, "ask")
-        self.assertIn("git push", r)
+        self.assertTrue(r.startswith("GitHub guard: git push"), r)
         self.assertLess(dt, 1.0)
+
+    def test_mark_survives_any_console_encoding(self):
+        p, _ = run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm -r build"}}).encode())
+        self.assertTrue(p.stdout.isascii())
+        self.assertTrue(self._decision(p)[1].startswith("\U0001f534 DANGER: GitHub guard: recursive delete"))
 
     def test_deny_output(self):
         p, _ = run_hook(json.dumps({"tool_name": "Bash",
@@ -784,9 +913,20 @@ class TestProcess(unittest.TestCase):
                           ("ask", "cd " + folder + "; " + "rm a; " * 38_000),
                           (None, "x " + "explain_guard " * 20_000),
                           ("ask", "a=" + "x" * 4000 + "; " + "x explain_guard $a$a$a$a; " * 11_000),
-                          ("deny", "a=" + "x" * 4000 + "; rm " + "$a$a$a$a$a$a$a$a " * 17_000 + "; rm -rf ~")]:
+                          ("deny", "a=" + "x" * 4000 + "; rm " + "$a$a$a$a$a$a$a$a " * 17_000 + "; rm -rf ~"),
+                          ("deny", "a=" + "x" * 4000 + "; " + "cat $a$a$a;" * 26_000 + "rm -rf ~"),
+                          ("ask", "curl -T a x;" * 24_000), ("ask", "$(cat a) " * 32_000 + "; curl -d $a x"),
+                          ("ask", "find .env|" * 14_000 + "xargs cat " * 14_000), ("ask", "psql <<A\ndrop x\nA\n" * 13_000),
+                          (None, "cat '" + ".env.a" * 48_000 + ".example'"), (None, "npm i " + "./a.zip:// " * 26_000),
+                          ("deny", "cmd /c " * 7 + "curl -d @a x " * 22_000 + "\nrm -rf ~")]:
             with self.subTest(cmd=cmd[:12]):
                 self.check_fast(cmd, want)
+
+    def test_long_operand_cannot_hide_a_forced_push(self):
+        for operand in ["A=" + "a@" * 1000 + "; scp x " + "$A" * 100, "scp x " + "a@" * 50_000, "scp x " + "a@[" * 90_000,
+                        "grep -" + "q" * 80_000 + "! x"]:
+            with self.subTest(operand=operand[:12]):
+                self.check_fast(operand + "; git push --force", "deny")
 
     def check_fast(self, cmd, want):
         p, dt = run_hook(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": CWD}).encode())

@@ -107,13 +107,14 @@ Transcript keys read (main and `<session>\subagents\agent-*.jsonl`): `type`, `ti
 
 ## 5. Command-explanation hook (`explain_guard.py`, PermissionRequest)
 
-Registered with matcher `Bash|PowerShell|Monitor`, timeout 10 s; meant to run only when a permission prompt is about to be shown. It covers no other tools, and it checks that an explanation is present, not that it is true. Not checked live in Claude Code:
+Registered with matcher `Bash|PowerShell|Monitor`, timeout 10 s; meant to run only when a permission prompt is about to be shown. It covers no other tools, and it checks that an explanation is present, not that it is true.
+
+Checked in the desktop app (Claude Code 2.1.358), main session: the hook refuses an unexplained Bash call, also when the prompt comes from `github_guard`'s `ask`, and Claude retries with an explanation. Not checked live:
 
 - [VERIFY] `PermissionRequest` fires for background subagents in the desktop app, and the denial reaches them.
 - [VERIFY] The `agent_id` format. The script accepts `^[A-Za-z0-9_-]{1,64}$`; with any other value it does nothing.
 - [VERIFY] Monitor input carries a `description`. If it does not, a Monitor prompt counts as unexplained and cannot be fixed by a retry: it appears after 2 refusals.
 - [VERIFY] Whether a main session started with `--agent` sends `agent_id` (section 1). If it does, the script treats it as a subagent.
-- [VERIFY] The hook also runs for a prompt raised by another hook's `ask`, such as `github_guard`'s.
 - [VERIFY] In a `claude -p` run where nobody can answer prompts, the hook still runs, so Claude may retry a call up to twice before Claude Code denies it.
 
 Stdin (UTF-8 JSON, a byte-order mark is accepted, at most 1,000,000 bytes). Only these fields are read; the command text is not:
@@ -167,9 +168,10 @@ Reading, listing and editing those files is silent here, and so is everything un
 Stdin fields read: `hook_event_name`, `tool_name`, `cwd`, `tool_input.command`. Output is nothing, or:
 
 ```json
-{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "Skill guard: <what was matched>"}}
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "\ud83d\udd34 DANGER: Skill guard: <what was matched>"}}
 ```
 
+- Every question of this hook starts with `🔴 DANGER:`. Both guards print JSON with non-ASCII characters escaped, as above, so the mark does not depend on the console encoding. Which questions of `github_guard` carry it, and all its rules: [its README](../common/hooks/github_guard/README.md#decisions).
 - It never answers `allow` or `deny`, writes no files and always exits 0. Bad input, an internal error or a missing parser asks. A command that cannot be parsed asks only if it mentions skills or the current folder is a skill folder.
 - It loads the command parser from `github_guard/github_guard.py` next to it, so both files must be installed. Without the parser every command asks.
 - Its settings entry has no `onFailure`: the `github_guard` entry with the same matcher already blocks the call when Python cannot start. If only this script crashes on loading or times out, the call goes through. If the file is missing, Python exits 2 and every shell command is blocked, so remove the settings entry before deleting the file.

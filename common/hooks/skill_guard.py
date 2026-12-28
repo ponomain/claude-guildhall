@@ -33,6 +33,7 @@ SKILLS_CLI = re.compile(r"(?:npm:)?(skills|add-skill)(?:@.*)?")
 # Padding a command must end in a prompt, not in a timeout that lets the call through.
 MAX_CANDIDATES = 50
 MAX_WORDS = 300_000
+DANGER = "\U0001f534 DANGER: "  # as in github_guard, which may be missing here
 INSTALL = {"add", "a", "install", "i", "experimental_install"}
 
 
@@ -177,12 +178,13 @@ def connect(gg):
             ctx.ask("runs a file from a skill folder: %s%s" % (program, where))
 
     gg.Ctx, gg.norm_path, gg.check_script, gg._sensitive, gg.emit = Ctx, norm_path, check_script, visit, emit
+    gg._risks = lambda *_: None  # github_guard asks about those itself
     return gg
 
 
 def emit(decision, reason):
     out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
-                                  "permissionDecisionReason": "Skill guard: " + reason}}
+                                  "permissionDecisionReason": DANGER + "Skill guard: " + reason.removeprefix(DANGER)}}
     sys.stdout.write(json.dumps(out, ensure_ascii=True))
     sys.stdout.flush()
 

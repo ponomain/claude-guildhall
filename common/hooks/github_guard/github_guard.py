@@ -1,4 +1,4 @@
-"""Claude Code PreToolUse guard: GitHub writes, destructive deletes, changes to the stack's own files.
+"""Claude Code PreToolUse guard: GitHub writes, destructive or risky commands, changes to the stack's own files.
 
 Reads the PreToolUse JSON on stdin. Prints a hookSpecificOutput decision
 ("ask" or "deny") on stdout, or nothing for "allow". Always exits 0.
@@ -29,6 +29,7 @@ HOME = os.path.expanduser("~")
 EXTRA_PROTECTED = []
 
 DENY_SUFFIX = "; hard-blocked, run it yourself in a terminal if intended"
+DANGER = "\U0001f534 DANGER: "  # marks questions about irreversible actions and weaker protection
 
 
 class ParseError(Exception):
@@ -63,7 +64,7 @@ class Parser:
         if depth > MAX_DEPTH:
             raise DepthError()
         self.s, self.n, self.d, self.out, self.depth = text, len(text), dialect, out, depth
-        self.notes = []  # (decision, reason) found during parsing
+        self.notes = []  # reasons to ask found during parsing
 
     def sub(self, text, dialect):
         p = Parser(text, dialect, self.out, self.depth + 1)
@@ -342,6 +343,7 @@ class Parser:
     def _heredoc_bodies(self, i, heredocs, line_cmds):
         s, n = self.s, self.n
         names = {norm_name(c.words[0]) for c in line_cmds if c.words} if heredocs else set()
+        database = bool(heredocs) and any(norm_name(w) in DB_CLIENTS for c in line_cmds for w in c.words)
         for delim, strip, quoted in heredocs:
             lines = []
             while i < n:
@@ -353,6 +355,8 @@ class Parser:
                     break
                 lines.append(line)
             body = "\n".join(lines)
+            if database and DROPS.search(body):
+                self.notes.append(DESTROYS)
             if names & (SHELLS_BASH | SHELLS_PS | {"cmd"}):
                 dialect = "ps" if names & SHELLS_PS else "bash"
                 self.sub(body, dialect)
@@ -381,7 +385,7 @@ class Parser:
             elif len(up.words) == 1 and not up.redirs:
                 self.sub(up.words[0], dialect)
             else:
-                self.notes.append(("ask", "pipes unknown content into a shell (%s)" % name))
+                self.notes.append("pipes unknown content into a shell (%s)" % name)
 
 
 def is_stdin_shell(name, args):
@@ -588,15 +592,146 @@ DOWNLOAD_TO = re.compile(r"-[a-zA-Z]*o|--output(?:-\w+)*|--directory-prefix|-(?i
 GITHUB_HOSTS = ("api.github.com", "uploads.github.com")
 
 
+# Risky actions outside GitHub. Every pattern below must stay linear on a 300,000-character command.
+TASKS = "adds or changes something that Windows starts by itself (task, service, startup entry, profile or variable)"
+SHIELDS = "weakens the antivirus or the firewall"
+DESTROYS = "deletes data or infrastructure"
+SENDS = "sends local data to another computer"
+READS_SECRET = "reads a file that usually holds passwords or keys"
+LOSES_WORK = "discards uncommitted changes, stashes or unmerged commits"
+INSTALLS = "installs a named package or program: check its name and publisher"
+INSTALLS_PLUGIN = "installs a plugin, which can bring hooks, commands and MCP servers with it"
+
+DB_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlcmd", "invoke-sqlcmd", "duckdb", "clickhouse-client",
+              "snowsql", "mongosh", "mongo"}
+DROPS = re.compile(r"\b(?:drop|truncate)\s+[\"'`\[\w]|\.drop(?:database)?\(", re.I)
+_DB_WORD = r"(?:^|[/\s;&|'\"])(?:%s)(?:\.exe)?(?=\s|$)" % "|".join(sorted(DB_CLIENTS))
+AUTOSTART_KEYS = (r"currentversion/(?:policies/explorer/)?run(?:once|onceex|services|servicesonce)?(?:/|$)|"
+                  r"currentversion/winlogon|currentcontrolset/services/|session manager/environment|"
+                  r"(?:hkcu:?|hkey_current_user)/environment$")
+SHIELD_SERVICES = r"(?:^|[,:])(?:windefend|wdnissvc|sense|mpssvc|wscsvc|securityhealthservice)(?=,|$)|windows defender"
+# Command names; patterns that must all be found; the reason. The arguments are searched in lower case, one per
+# line and with forward slashes, so `^` and `$` mark one argument. No pattern: the name alone is enough.
+RISK_TABLE = [
+    ("schtasks", (r"^[/-]{1,2}(?:create|change|delete)$",), TASKS),
+    ("register-scheduledtask set-scheduledtask enable-scheduledtask disable-scheduledtask unregister-scheduledtask "
+     "register-scheduledjob new-service set-service remove-service", (), TASKS),
+    ("sc", (r"^(?:create|config|failure|delete|sdset)$",), TASKS),
+    ("nssm", (r"^(?:install|set|remove)$",), TASKS),
+    ("setx", (r"^[\w$%]",), TASKS),
+    ("reg", (r"^(?:add|copy|restore|load)$", AUTOSTART_KEYS), TASKS),
+    ("reg", (r"^import$",), TASKS),
+    ("set-itemproperty sp new-itemproperty new-item ni set-item si copy-item", (AUTOSTART_KEYS,), TASKS),
+    ("set-mppreference add-mppreference disable-netfirewallrule", (), SHIELDS),
+    ("set-itemproperty sp new-itemproperty", (r"/windows defender",), SHIELDS),
+    ("reg", (r"^(?:add|delete)$", r"/windows defender"), SHIELDS),
+    ("set-netfirewallprofile", (r"(?:^|:)\$?(?:false|0)$",), SHIELDS),
+    ("netsh", (r"firewall$", r"(?:^|=)(?:off|disable)$"), SHIELDS),
+    ("sc net", (r"^stop$", SHIELD_SERVICES), SHIELDS),
+    ("stop-service spsv", (SHIELD_SERVICES,), SHIELDS),
+    (" ".join(DB_CLIENTS), (DROPS.pattern,), DESTROYS),
+    ("docker podman docker-compose kubectl", (_DB_WORD, DROPS.pattern), DESTROYS),
+    ("dropdb", (), DESTROYS),
+    ("mysqladmin", (r"^drop$",), DESTROYS),
+    ("redis-cli", (r"^flush(?:all|db)$",), DESTROYS),
+    ("terraform tofu terragrunt pulumi cdk", (r"^destroy$",), DESTROYS),
+    ("terraform tofu terragrunt", (r"^apply$", r"^--?destroy$"), DESTROYS),
+    ("kubectl oc", (r"^delete$",), DESTROYS),
+    ("helm", (r"^(?:uninstall|delete)$",), DESTROYS),
+    ("docker podman", (r"^prune$",), DESTROYS),
+    ("docker podman", (r"^volume$", r"^(?:rm|remove)$"), DESTROYS),
+    ("docker podman docker-compose", (r"^down$", r"^(?:-v|--volumes)$"), DESTROYS),
+    ("aws", (r"^(?:delete|terminate|purge)(?:-[\w-]+)?$|^r[mb]$",), DESTROYS),
+    ("aws", (r"^sync$", r"^--delete$"), DESTROYS),
+    ("gcloud gsutil az doctl eksctl heroku fly flyctl firebase netlify vercel wrangler",
+     (r"^(?:[\w.-]+:)?(?:delete|destroy|purge|rm|rb)$",), DESTROYS),
+    ("vercel", (r"^remove$",), DESTROYS),
+    ("start-bitstransfer", (r"(?:^|:)upload$",), SENDS),
+    ("winget choco scoop", (r"^(?:install|add)$",), INSTALLS),
+    ("cinst", (), INSTALLS),
+    ("claude", (r"\Aplugins?\n(?:install|i)$",), INSTALLS_PLUGIN),
+]
+RISKS = {}
+for _names, _patterns, _reason in RISK_TABLE:
+    for _name in _names.split():
+        RISKS.setdefault(_name, []).append(([re.compile(p, re.M | re.I) for p in _patterns], _reason))
+
+# Installers: the subcommand, options whose value is the next word (letters, names).
+_NPM = ("--prefix", "--workspace", "--registry", "--cache", "--loglevel", "--omit", "--include", "--tag",
+        "--userconfig", "--filter", "--dir", "--cwd")
+_PIP = ("--requirement", "--constraint", "--editable", "--target", "--index-url", "--extra-index-url", "--index",
+        "--find-links", "--prefix", "--root", "--python", "--group", "--extra", "--optional", "--directory",
+        "--project", "--package", "--platform", "--python-version", "--only-binary", "--no-binary", "--cache-dir",
+        "--timeout", "--retries", "--proxy", "--trusted-host", "--upgrade-strategy")
+INSTALLERS = {
+    "npm": (re.compile(r"(?:i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|add) "), "Cw", _NPM),
+    "pnpm": (re.compile(r"(?:add|install|i) "), "CF", _NPM),
+    "yarn": (re.compile(r"(?:global |workspace \S+ )?add "), "", _NPM),
+    "bun": (re.compile(r"(?:add|a|install|i) "), "", _NPM),
+    "pip": (re.compile(r"install "), "rcetif", _PIP),
+    "pipx": (re.compile(r"install "), "ip", _PIP),
+    "uv": (re.compile(r"(?:pip install|tool install|add) "), "rceifpt", _PIP),
+}
+LOCAL_PACKAGE = re.compile(r"\.|[~/\\]|[a-z]:[/\\]|file:|(?:true|false)$|(?!.*://).*\.(?:whl|tgz|tar\.gz|zip)$", re.I | re.S)
+
+WEB = {"curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm"}
+CURL_OPTIONS = ("AbcCdDeEFHKmoPQrtTuUwxXyYz", (
+    "--data", "--data-binary", "--data-ascii", "--data-raw", "--data-urlencode", "--json", "--form", "--form-string",
+    "--upload-file", "--header", "--request", "--output", "--user", "--url", "--max-time", "--connect-timeout",
+    "--write-out", "--user-agent", "--cookie", "--cookie-jar", "--retry"))
+WGET_OPTIONS = ("OoPaeitTwUARDIXlQB", ("--post-file", "--body-file", "--post-data", "--body-data", "--method",
+                                       "--header", "--output-document"))
+COPY_OPTIONS = {"scp": ("cDFiJloPSX", ()), "rsync": ("efBMT", (
+    "--rsh", "--exclude", "--include", "--filter", "--exclude-from", "--include-from", "--files-from", "--port",
+    "--password-file", "--temp-dir", "--backup-dir", "--suffix", "--log-file", "--out-format", "--bwlimit", "--timeout",
+    "--link-dest", "--chmod", "--chown", "--max-size", "--min-size", "--info", "--rsync-path"))}
+CURL_FILE = {"-d": "@", "--data": "@", "--data-binary": "@", "--data-ascii": "@", "--json": "@", "-H": "@",
+             "--header": "@", "--data-urlencode": "[^=]*@", "-F": "[^=]*=['\"]?[@<]", "--form": "[^=]*=['\"]?[@<]",
+             "-T": ".", "--upload-file": "."}
+LOCAL_URL = re.compile(r"(?:https?://)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::(?:\d+|\$\{?\w+\}?))?(?:[/?#]|$)", re.I)
+# The atomic group tries only the last `@[`: trying each one is quadratic, and a hook that times out lets the call through.
+REMOTE_PATH = re.compile(r"[^/\\:\s]{2,}:|(?>[^/\\:\s]+@(?=\[))?\[[^\]\s]+\]:|(?:scp|sftp|rsync)://")
+BODY_OPTION = re.compile(r"-(?i:bod?y?|form)|-[a-zA-Z]*[dF]|--(?:data(?:-\w+)?|json|form|post-data|body-data)")
+BODY_ATTACHED = re.compile(r"-(?i:body|form):|-[dF].|--(?:data(?:-\w+)?|json|form|post-data|body-data)=", re.S)
+
+_SECRET_END = r"(?=$|[,:'\"\s)])"
+SECRET = re.compile(
+    r"(?:^|[/=:,@'\"\s(])(?:"
+    r"\.env(?![\w.*-]*[.-](?:example|sample|template|tmpl|dist|defaults?|schema)" + _SECRET_END + r")(?:[.*?-][\w.*?-]*)?|"
+    r"\.ssh(?:/(?!(?:[\w.*-]*\.pub|config|known_hosts[\w.]*|authorized_keys[\w.]*)" + _SECRET_END + r")[^/\s'\",:)]*)?|"
+    r"id_(?:rsa|dsa|ecdsa|ed25519)\w*(?:\.(?!pub" + _SECRET_END + r")\w+)?|[\w.-]+\.ppk|"
+    r"\.aws(?:/(?:credentials)?)?|\.npmrc|\.pypirc|\.git-credentials)" + _SECRET_END)
+SECRET_FOLDER = re.compile(r"/\.(?:ssh|aws)$")
+# Readers whose first operand is a pattern or a script, not a file.
+SEARCHERS = {"grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "jq", "yq", "sed", "awk", "gawk"}
+READERS = SEARCHERS | {
+    "cat", "type", "get-content", "gc", "head", "tail", "less", "more", "bat", "nl", "tac", "od", "xxd", "hexdump",
+    "format-hex", "strings", "base64", "certutil", "cut", "sort", "uniq", "paste", "column", "diff", "fc", "cmp", "comm",
+    "dd", "import-csv", "tar", "zip", "7z", "gzip", "compress-archive"}
+LISTERS = {"find", "ls", "dir", "get-childitem", "gci", "get-item", "gi", "echo", "printf", "fd"}
+QUIET = re.compile(r"-[^\WABCDdefmq]*q\w*|--quiet|--silent")  # the first class excludes q to stay linear
+READ_CALL = re.compile(r"readall|openread|streamreader", re.I)
+WRITE_CALL = re.compile(r"createshortcut|writeall|appendall", re.I)
+UPLOAD_CALL = re.compile(r"\.upload(?:file|data)(?:async|taskasync)?$", re.I)
+AUTOSTART_FILE = re.compile(r"start menu/programs/startup|shell:startup|\$\{?profile\b|microsoft\.\w+_profile\.ps1$|"
+                            r"powershell/(?:[\w.]+/)?profile\.ps1$")
+# `git checkout x.py` restores a file; a branch rarely ends like this.
+PATH_LIKE = re.compile(r"^\.{1,2}(?:[/\\]|$)|^:/|[*?]|\.[A-Za-z]{2,5}$")
+
+
 class Ctx:
     def __init__(self, cwd):
         self.cwd = norm_path(cwd, None) if cwd else None
         self.findings = []
         self.vars = {}  # simple shell assignments, used only to recognise PERSISTENT paths
         self.budget = MAX_WORK
+        self.spare = MAX_WORK // 2  # for _risks
 
     def add(self, decision, reason):
         self.findings.append((decision, reason))
+
+    def danger(self, reason, marked=True):
+        self.add("ask", (DANGER if marked else "") + reason)
 
 
 def check_script(text, dialect, ctx, depth):
@@ -605,21 +740,22 @@ def check_script(text, dialect, ctx, depth):
         p = Parser(text, dialect, out, depth)
         p.parse(0, None)
     except DepthError:
-        ctx.add("ask", "command nesting too deep to inspect")
+        ctx.danger("command nesting too deep to inspect")
         return
     except ParseError as e:
         if re.search(r"git|gh|rm|rd|del|remove-item|ri\b|curl|irm|iwr|invoke-|github|"
                      r"\.claude|\.mcp|push|eval|iex|bash|sh\b|cmd|powershell|pwsh", text, re.I):
-            ctx.add("ask", "command could not be parsed (%s)" % e)
+            ctx.danger("command could not be parsed (%s)" % e)
         return
-    for decision, reason in p.notes:
-        ctx.add(decision, reason)
+    for reason in p.notes:
+        ctx.danger(reason)
     for c in out:
         try:
             analyze(c.words, c.redirs, c.dialect, ctx, depth)
         except DepthError:  # the commands after this one still have to be checked for hard blocks
-            ctx.add("ask", "command nesting too deep to inspect")
+            ctx.danger("command nesting too deep to inspect")
     _sensitive_flow(out, ctx)
+    _risk_flow(out, ctx)
 
 
 def _after_options(words, k, name):
@@ -734,7 +870,7 @@ def _unwrap(words, redirs, dialect, ctx, depth):
             break
         unwrapped += 1
         if unwrapped == MAX_WRAPPERS + 1:
-            ctx.add("ask", "command nesting too deep to inspect")
+            ctx.danger("command nesting too deep to inspect")
     return words[k:], dialect
 
 
@@ -742,6 +878,7 @@ def analyze(words, redirs, dialect, ctx, depth):
     words, dialect = _unwrap(words, redirs, dialect, ctx, depth)
     if not words:
         _sensitive(words, redirs, ctx)
+        _risks(words, redirs, dialect, ctx)
         return
     w0 = words[0]
     name = norm_name(w0)
@@ -752,6 +889,7 @@ def analyze(words, redirs, dialect, ctx, depth):
             _assign(ctx, args[0], " ".join(_with_braces(args[2:], ctx)))
         return  # loop header; the body is a separate command after ';'/'do'
     _sensitive(words, redirs, ctx)
+    _risks(words, redirs, dialect, ctx)
 
     if ("$" in w0 or "%" in w0) and name not in ("$()",):
         if any(a in ("push",) or a in GH_GROUPS for a in al):
@@ -788,7 +926,7 @@ def analyze(words, redirs, dialect, ctx, depth):
                 try:
                     txt = base64.b64decode(args[k + 1], validate=True).decode("utf-16-le")
                 except Exception:
-                    ctx.add("ask", "undecodable PowerShell -EncodedCommand")
+                    ctx.danger("undecodable PowerShell -EncodedCommand")
                     return
                 return check_script(txt, "ps", ctx, depth + 1)
             if is_prefix(x, "-file", 2):
@@ -835,7 +973,7 @@ def analyze(words, redirs, dialect, ctx, depth):
             ctx.cwd = norm_path(targets[0], ctx.cwd)
             if len(ctx.cwd or "") > MAX_CWD:  # every later relative path would cost this much
                 ctx.cwd = None
-                ctx.add("ask", "command too large to inspect")
+                ctx.danger("command too large to inspect")
         return
 
     if name == "git":
@@ -853,7 +991,7 @@ def _spend(ctx, chars):
     if ctx.budget >= 0:
         ctx.budget -= chars
         if ctx.budget < 0:
-            ctx.add("ask", "command too large to inspect")
+            ctx.danger("command too large to inspect")
     return ctx.budget >= 0
 
 
@@ -1047,8 +1185,7 @@ def _changes_persistent(words, ctx):
     elif name == "claude":
         return args[:1] == ["mcp"] and args[1:2] != [] and args[1].startswith(("add", "remove"))
     elif INLINE_CODE.fullmatch(name):
-        code = [a for prev, a in zip([""] + args, args) if re.fullmatch(r"-[a-zA-Z]*[cep]|--eval|--print", prev)
-                or re.match(r"-[a-zA-Z]*[cep]|--(?:eval|print)=", a)]
+        code = _inline_code(args)
         targets = [a for a in code if CODE_WRITES.search(a) or CODE_SHELL.search(a) and CODE_SHELL_CHANGES.search(a)]
         created = [a for a in code if re.search(r"touch|mkdir", a, re.I)]
     return (any(_persistent(t, ctx) for t in targets) or any(_persistent(f, ctx, parent=True) for f in folders)
@@ -1065,7 +1202,7 @@ def _sensitive_flow(cmds, ctx):
         joined = name == "join-path" and before and before.sep == "(" and before.words and norm_name(
             before.words[0]) in DELETERS | MOVERS | CONTENT_WRITERS
         if piped and names & (DELETERS | MOVERS) or joined and any(_persistent(w, ctx) for w in c.words):
-            ctx.add("ask", PERSISTENT_REASON)
+            ctx.danger(PERSISTENT_REASON)
         if c.sep == "|" and any(_persistent(w, ctx) for w in _with_braces(c.words[1:], ctx)):
             piped = True
         elif c.sep not in ("|", "{", "}", "(", ")"):
@@ -1107,16 +1244,260 @@ def _sensitive(words, redirs, ctx):
         lw = _slashes(lw)
         return any(m in lw for m in SENSITIVE_MARKERS) and not (k in harmless and STACK_HOOKS in lw)
     if any(hit(r) for r in redirs):
-        ctx.add("ask", "shell redirect writes to Claude settings/hooks/guard/workflow file")
+        ctx.danger("shell redirect writes to Claude settings/hooks/guard/workflow file")
         return
     if words and name not in READONLY_CMDS and (hit(words[0]) or any(hit(a, k) for k, a in enumerate(args))):
-        ctx.add("ask", "shell command touches Claude settings/hooks/guard/workflow file")
+        ctx.danger("shell command touches Claude settings/hooks/guard/workflow file")
         return
     if any(not isinstance(r, ReadTarget) and _persistent(r, ctx) for r in redirs) or (
             words and _changes_persistent(words, ctx)):
-        ctx.add("ask", PERSISTENT_REASON)
+        ctx.danger(PERSISTENT_REASON)
     if words and _weakens_explanations(name, words, ctx):
-        ctx.add("ask", "switches off or narrows the check that commands are explained")
+        ctx.danger("switches off or narrows the check that commands are explained")
+
+
+def _options(args, letters, names):
+    """(option, value) pairs of a command line; an operand has the option ''."""
+    out, k = [], 0
+    while k < len(args):
+        a = args[k]
+        k += 1
+        if a == "--":
+            return out + [("", x) for x in args[k:]]
+        if a.startswith("--"):
+            option, attached, value = a.partition("=")
+            follows = not attached and option in names
+        elif a.startswith("-") and len(a) > 1:
+            at = next((p for p, ch in enumerate(a) if p and ch in letters), 0)
+            out += [("-" + ch, "") for ch in a[1:at or len(a)]]
+            if not at:
+                continue
+            option, value = "-" + a[at], a[at + 1:]
+            follows = not value
+        else:
+            option, value, follows = "", a, False
+        if follows:
+            value = args[k] if k < len(args) else ""
+            k += 1
+        out.append((option, value))
+    return out
+
+
+def _stays_local(name, args):
+    """Whether every address in a web request is this computer."""
+    if name in ("curl", "wget"):
+        pairs = _options(args, *(CURL_OPTIONS if name == "curl" else WGET_OPTIONS))
+        if any(option in ("-x", "-K") for option, _ in pairs):  # a proxy or a file with more addresses
+            return False
+        urls = [value for option, value in pairs if option in ("", "--url")]
+    else:
+        urls = [a for a in args if "://" in a or LOCAL_URL.match(a)]
+    return bool(urls) and all(LOCAL_URL.match(u) for u in urls)
+
+
+def _sends_file(name, args, dialect):
+    if name == "sftp":  # its uploads come from stdin or a batch file
+        return any(not a.startswith("-") for a in args)
+    if name in COPY_OPTIONS:
+        operands = [value for option, value in _options(args, *COPY_OPTIONS[name]) if not option]
+        unknown = name == "scp" and operands and "$" in operands[-1] and not any(map(REMOTE_PATH.match, operands))
+        return len(operands) > 1 and bool(unknown or REMOTE_PATH.match(operands[-1]))
+    if name not in WEB:
+        return False
+    sends = False
+    if name == "curl":
+        sends = any(option in CURL_FILE and re.match(CURL_FILE[option], value)
+                    for option, value in _options(args, *CURL_OPTIONS))
+    elif name == "wget":
+        sends = any(option in ("--post-file", "--body-file") for option, _ in _options(args, *WGET_OPTIONS))
+    if dialect == "ps" or name not in ("curl", "wget"):
+        sends = sends or any(is_prefix(a.lower().partition(":")[0], "-infile", 3) for a in args)
+    return sends and not _stays_local(name, args)
+
+
+def _secret(word, ctx):
+    text = _slashes(word).lower()
+    if ctx.cwd and SECRET_FOLDER.search(ctx.cwd):
+        text = ctx.cwd[-5:] + "/" + text
+    return bool(SECRET.search(text))
+
+
+def _files_read(name, args):
+    """The arguments of a reader that can be files, without its pattern or script."""
+    out = [a for prev, a in zip([""] + args, args) if prev != "--exclude" and not a.startswith("--exclude")]
+    if name not in SEARCHERS:
+        return out
+    named = [k for k, a in enumerate(out)
+             if a in ("-e", "--regexp", "--expression") or is_prefix(a.lower(), "-pattern", 3)]
+    if named:
+        skip = {k + 1 for k in named}
+        return [a for k, a in enumerate(out) if k not in skip]
+    if any(a in ("-f", "--file") or a.lower().startswith(("--regexp=", "--file=", "/c:", "/g:")) for a in out):
+        return out
+    for k, a in enumerate(out):
+        if not a.startswith("-") and not (name == "findstr" and re.match(r"//?[a-zA-Z]+$", a)) and (
+                not k or out[k - 1].lower() not in ("-path", "-literalpath")):
+            return out[:k] + out[k + 1:]
+    return out
+
+
+def _inline_code(args):
+    """The arguments of an interpreter that hold code."""
+    return [a for prev, a in zip([""] + args, args) if re.fullmatch(r"-[a-zA-Z]*[cep]|--eval|--print", prev)
+            or re.match(r"-[a-zA-Z]*[cep]|--(?:eval|print)=", a)]
+
+
+def _reads_secret(name, args, ctx):
+    if name == "find":
+        k = next((k for k, a in enumerate(args) if a in ("-exec", "-execdir", "-ok", "-okdir")), len(args))
+        return k + 1 < len(args) and norm_name(args[k + 1]) in READERS and any(_secret(a, ctx) for a in args)
+    if INLINE_CODE.fullmatch(name):
+        return any(_secret(a, ctx) for a in _inline_code(args))
+    if name in COPIERS or name in MOVERS:
+        operands = [a for a in _with_braces(args, ctx) if not a.startswith("-")]
+        # A copy that keeps a secret's name still asks when it is read.
+        return len(operands) > 1 and any(_secret(a, ctx) for a in operands[:-1]) and not (
+            _secret(operands[-1], ctx) or re.search(r"(?:^|[/\\])\.{0,2}$", operands[-1]))
+    if name not in READERS or name in ("sed", "yq") and any(re.match(r"-[a-zA-Z]*i|--in-?place", a) for a in args) or (
+            name in ("grep", "egrep", "fgrep", "rg") and any(QUIET.fullmatch(a) for a in args)):
+        return False
+    return any(_secret(a, ctx) for a in _files_read(name, _with_braces(args, ctx)))
+
+
+def _written(name, args):
+    """Paths a common command writes to."""
+    if name in CONTENT_WRITERS:
+        return _written_by_powershell(args)
+    if name in COPIERS or name in MOVERS:
+        named = [a for prev, a in zip(args, args[1:]) if is_prefix(prev.lower(), "-destination", 3)]
+        return named or [a for a in args if not a.startswith("-")][1:]
+    if name in WEB:
+        return [a for prev, a in zip(args, args[1:]) if DOWNLOAD_TO.fullmatch(prev) or name == "wget" and prev == "-O"]
+    return args if name in OTHER_CHANGERS else []
+
+
+def _installs_package(name, args):
+    if PYTHON.fullmatch(name):
+        k = next((k for k, a in enumerate(args) if a == "-m" or not a.startswith("-")), len(args))
+        if args[k:k + 2] != ["-m", "pip"]:
+            return False
+        name, args = "pip", args[k + 2:]
+    name = "pip" if re.fullmatch(r"pip[\d.]+", name) else name
+    if name not in INSTALLERS:
+        return False
+    subcommand, letters, names = INSTALLERS[name]
+    pairs = _options(args, letters, names)
+    operands = [value for option, value in pairs if not option]
+    m = subcommand.match(" ".join(operands[:4]) + " ")
+    if not m:
+        return False
+    packages = operands[m[0].count(" "):] + [value for option, value in pairs if "://" in value and option in (
+        "-r", "-e", "-c", "--requirement", "--editable", "--constraint")]
+    return any(not LOCAL_PACKAGE.match(p) for p in packages)
+
+
+def _risks(words, redirs, dialect, ctx):
+    """Asks about risky actions outside GitHub: autostart, protection, destruction, leaks, secrets, installs."""
+    # A budget of its own: resolving variables here must not turn a later hard block into a question.
+    ctx.budget, ctx.spare = ctx.spare, ctx.budget
+    name = norm_name(words[0]) if words else ""
+    args = [_expand(a, ctx) for a in words[1:]]
+    if name in RISKS:
+        given = [r for r in redirs if isinstance(r, ReadTarget)] if name in DB_CLIENTS else []  # `psql <<< "drop ..."`
+        line = "\n".join(args + given).replace("\\", "/")
+        for patterns, reason in RISKS[name]:
+            if all(p.search(line) for p in patterns):
+                ctx.danger(reason, reason != INSTALLS)
+    if _installs_package(name, args):
+        ctx.add("ask", INSTALLS)
+    if _sends_file(name, args, dialect):
+        ctx.danger(SENDS)
+    if _reads_secret(name, args, ctx) or any(isinstance(r, ReadTarget) and _secret(_expand(r, ctx), ctx) for r in redirs):
+        ctx.danger(READS_SECRET)
+    written = _written(name, args) + [_expand(r, ctx) for r in redirs if not isinstance(r, ReadTarget)]
+    if any(AUTOSTART_FILE.search(_slashes(w).lower()) for w in written):
+        ctx.danger(TASKS)
+    ctx.budget, ctx.spare = ctx.spare, ctx.budget
+
+
+def _has_dynamic_body(words):
+    return any("$" in a and (BODY_OPTION.fullmatch(prev) or BODY_ATTACHED.match(a)) for prev, a in zip(words, words[1:]))
+
+
+def _risk_flow(cmds, ctx):
+    """Risky actions spread over neighbouring commands: `$(...)`, `(...)`, assignments and pipes."""
+    captured = []  # whether the output of the file reader in cmds[k] is kept as a value
+    carried = False
+    for k, c in enumerate(cmds):
+        first = c.words[0] if c.words else ""
+        assigned = c.dialect == "ps" and (c.words[1:2] == ["="] or "=" in first)
+        source = c.words[2] if c.words[1:2] == ["="] and len(c.words) > 2 else first.rpartition("=")[2]
+        reads = carried or norm_name(source) in READERS | {"get-item", "gi"} or bool(READ_CALL.search(source)) or (
+            not c.words and any(isinstance(r, ReadTarget) for r in c.redirs))
+        inner = assigned or k and cmds[k - 1].sep == "(" or c.sep == "" and k + 1 < len(cmds)
+        captured.append(bool(reads and inner))
+        carried = reads and c.sep == "|"
+    seen = piped = False
+    for k, c in enumerate(cmds):
+        words = c.words[2:] if c.words[1:2] == ["="] else c.words
+        name, last = norm_name(words[0]) if words else "", words[-1] if words else ""
+        after = cmds[k + 1:k + 13]
+        if name in WEB and (seen and _has_dynamic_body(words) or c.sep in ("(", "{") and (
+                BODY_OPTION.fullmatch(last) or last == "@") and any(captured[k + 1:k + 13])):
+            if not _stays_local(name, words[1:]):
+                ctx.danger(SENDS)
+        seen = seen or captured[k]
+        if UPLOAD_CALL.search(last):
+            ctx.danger(SENDS)
+        if c.sep == "(" and after:
+            inside = after[0].words
+            if (norm_name(last) in READERS or name in READERS or READ_CALL.search(last)) and any(
+                    _secret(w, ctx) for w in inside):
+                ctx.danger(READS_SECRET)
+            if WRITE_CALL.search(last) and any(AUTOSTART_FILE.search(_slashes(w).lower()) for w in inside):
+                ctx.danger(TASKS)
+            if last.lower().endswith("setenvironmentvariable") and any(
+                    re.search(r"(?:^|[,:])(?:user|machine)$", w, re.I) for n in after for w in n.words[-1:]):
+                ctx.danger(TASKS)
+        if piped and (c.dialect == "ps" and name in READERS or name == "xargs" and any(
+                norm_name(w) in READERS for w in words)):
+            ctx.danger(READS_SECRET)
+        piped = c.sep in ("|", "{") and (piped or name in LISTERS and any(_secret(w, ctx) for w in words[1:]))
+        if c.sep == "|" and name in ECHO_LIKE and after and DROPS.search(" ".join(words[1:])) and any(
+                norm_name(w) in DB_CLIENTS for w in after[0].words):
+            ctx.danger(DESTROYS)
+
+
+def _loses_work(sub, rest):
+    """Whether a git command throws away work that exists only on this computer."""
+    end = rest.index("--") if "--" in rest else len(rest)
+    paths, options = rest[end + 1:], [a for a in rest[:end] if a.startswith("-")]
+    operands = [a for a in rest[:end] if not a.startswith("-")]
+    letters = {ch for a in options if not a.startswith("--") for ch in a[1:]}
+
+    def has(letter, *names):
+        return letter in letters or any(is_prefix(a, n, 4) for a in options for n in names)
+
+    def moves_branch(letter, takes_value):
+        # In `-bBugfix` the B belongs to the value of -b.
+        return any(re.match("-[^-%s]*%s" % (takes_value, letter), a) for a in options)
+    if sub == "reset":
+        return has("", "--hard")
+    if sub == "clean":
+        return has("f", "--force") and not has("n", "--dry-run")
+    if sub == "checkout":
+        if has("f", "--force") or paths or moves_branch("B", "b"):
+            return True
+        new_branch = letters & set("bBt") or has("", "--track", "--orphan")
+        return not new_branch and (len(operands) > 1 or any(PATH_LIKE.search(a) for a in operands))
+    if sub == "restore":
+        return bool(operands or paths) and (has("W", "--worktree") or not has("S", "--staged"))
+    if sub == "switch":
+        return has("f", "--force", "--discard-changes") or moves_branch("C", "c") or any(
+            a.startswith("--force-c") for a in options)
+    if sub == "branch":
+        return "D" in letters or has("", "--force") or moves_branch("f", "u") or has("d", "--delete") and has("f")
+    return sub == "stash" and operands[:1] in (["drop"], ["clear"])
 
 
 def _git_subcommand(args):
@@ -1142,6 +1523,8 @@ def _git(args, ctx):
         return
     sub = args[k].lower()
     rest = args[k + 1:]
+    if _loses_work(sub, rest):
+        ctx.danger("git %s %s" % (sub, LOSES_WORK))
     if sub in ("subtree", "lfs"):
         if any(r.lower() == "push" for r in rest[:2]):
             ctx.add("ask", "git %s push (GitHub write)" % sub)
@@ -1209,7 +1592,7 @@ def _gh(args, ctx):
         return
     tokens = set(check.split("-"))
     if tokens & GH_VERBS or (group == "label" and check == "clone"):
-        ctx.add("ask", "gh %s %s (GitHub write) needs your approval" % (group, check))
+        ctx.danger("gh %s %s (GitHub write) needs your approval" % (group, check), bool(tokens & {"delete", "remove"}))
 
 
 def _gh_api(args, ctx):
@@ -1247,14 +1630,15 @@ def _gh_api(args, ctx):
         k += 1
     if method is not None:
         if method not in ("GET", "HEAD"):
-            ctx.add("ask", "gh api -X %s (GitHub write) needs your approval" % method)
+            ctx.danger("gh api -X %s (GitHub write) needs your approval" % method, method == "DELETE")
         return
     if has_input:
         ctx.add("ask", "gh api --input (implicit POST) needs your approval")
     elif fields:
         if endpoint == "graphql":
             if any("mutation" in f.lower() or "=@" in f for f in fields):
-                ctx.add("ask", "gh api graphql mutation (GitHub write) needs your approval")
+                ctx.danger("gh api graphql mutation (GitHub write) needs your approval",
+                           any("delete" in f.lower() for f in fields))
         else:
             ctx.add("ask", "gh api with fields (implicit POST) needs your approval")
 
@@ -1301,7 +1685,7 @@ def _http(name, raw0, args, dialect, ctx):
         k += 1
     if method is not None:
         if method not in ("GET", "HEAD", "OPTIONS"):
-            ctx.add("ask", "%s %s to GitHub API (GitHub write) needs your approval" % (name, method))
+            ctx.danger("%s %s to GitHub API (GitHub write) needs your approval" % (name, method), method == "DELETE")
         return
     if data:
         ctx.add("ask", "%s with body to GitHub API (implicit write) needs your approval" % name)
@@ -1342,7 +1726,7 @@ def _delete(name, args, ctx):
     if not recursive:
         return
     if not targets:
-        ctx.add("ask", "recursive delete (%s) of unknown target needs your approval" % name)
+        ctx.danger("recursive delete (%s) of unknown target needs your approval" % name)
         return
     for t in targets:
         for part in (t.split(",") if "," in t else [t]):
@@ -1352,7 +1736,7 @@ def _delete(name, args, ctx):
             if p is not None and protected_hit(p, full):
                 ctx.add("deny", "recursive delete of protected path %s%s" % (part, DENY_SUFFIX))
             else:
-                ctx.add("ask", "recursive delete (%s %s) needs your approval" % (name, part))
+                ctx.danger("recursive delete (%s %s) needs your approval" % (name, part))
 
 
 MCP_SUBSTR = ("create", "update", "merge", "push", "delete", "add", "fork", "close",
@@ -1372,7 +1756,7 @@ def _mcp(tool_name, ctx):
     raw_action = tool_name.rsplit("__", 1)[1]
     tokens = {t.lower() for t in re.findall(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])", raw_action)}
     if any(s in action for s in MCP_SUBSTR) or tokens & MCP_TOKENS:
-        ctx.add("ask", "GitHub MCP write tool %s needs your approval" % raw_action)
+        ctx.danger("GitHub MCP write tool %s needs your approval" % raw_action, "delete" in action or "remove" in tokens)
 
 
 def _file_tool(tool_input, ctx):
@@ -1383,18 +1767,18 @@ def _file_tool(tool_input, ctx):
     parts = n.split("/")
     home = _np(HOME)
     if parts[-1] in ("settings.json", "settings.local.json") and ".claude" in parts[:-1]:
-        ctx.add("ask", "edit of Claude Code settings file needs your approval")
+        ctx.danger("edit of Claude Code settings file needs your approval")
     elif n == home + "/.claude/claude.md":
-        ctx.add("ask", "edit of global CLAUDE.md needs your approval")
+        ctx.danger("edit of global CLAUDE.md needs your approval")
     elif "/.claude/hooks/" in n or n.startswith(_np(HOOKS_DIR) + "/"):
-        ctx.add("ask", "edit in a hooks directory needs your approval")
+        ctx.danger("edit in a hooks directory needs your approval")
     elif n.startswith(_np(GUARD_DIR) + "/"):
-        ctx.add("ask", "edit of the GitHub guard's own files needs your approval")
+        ctx.danger("edit of the GitHub guard's own files needs your approval")
     elif "/.github/workflows/" in n:
-        ctx.add("ask", "edit of a GitHub workflow file needs your approval")
+        ctx.danger("edit of a GitHub workflow file needs your approval")
     elif PERSISTENT.search(n):
-        ctx.add("ask", "edit of an agent, skill, command, MCP server list or this stack's own files, "
-                       "which later sessions load, needs your approval")
+        ctx.danger("edit of an agent, skill, command, MCP server list or this stack's own files, "
+                   "which later sessions load, needs your approval")
 
 
 def decide(payload):
@@ -1416,17 +1800,18 @@ def decide(payload):
         if not isinstance(cmd, str):
             raise ValueError("command missing")
         if len(cmd) > MAX_COMMAND:
-            return "ask", "command too large to inspect"
+            return "ask", DANGER + "command too large to inspect"
         check_script(cmd, "ps" if tool_name == "PowerShell" else "bash", ctx, 0)
     elif tool_name in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
         _file_tool(ti, ctx)
     elif tool_name.lower().startswith("mcp__"):
         _mcp(tool_name, ctx)
-    for want in ("deny", "ask"):
-        for d, r in ctx.findings:
-            if d == want:
-                return d, r
-    return None, ""
+    blocks = [r for d, r in ctx.findings if d == "deny"]
+    if blocks:
+        return "deny", blocks[0]
+    marked = next((r for _, r in ctx.findings if r.startswith(DANGER)), "")
+    plain = next((r for _, r in ctx.findings if not r.startswith(DANGER)), "")
+    return ("ask", "; also: ".join(filter(None, (marked, plain)))) if ctx.findings else (None, "")
 
 
 def evaluate(payload):
@@ -1434,14 +1819,15 @@ def evaluate(payload):
     try:
         return decide(payload)
     except Exception as e:
-        return "ask", "guard error (%s)" % type(e).__name__
+        return "ask", DANGER + "guard error (%s)" % type(e).__name__
 
 
-def emit(decision, reason):
+def emit(decision, reason, guard="GitHub guard: "):
+    mark = DANGER if reason.startswith(DANGER) else ""
     out = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                   "permissionDecision": decision,
-                                  "permissionDecisionReason": "GitHub guard: " + reason}}
-    sys.stdout.write(json.dumps(out, ensure_ascii=True))
+                                  "permissionDecisionReason": mark + guard + reason[len(mark):]}}
+    sys.stdout.write(json.dumps(out, ensure_ascii=True))  # escapes keep the mark intact in any console encoding
     sys.stdout.flush()
 
 
@@ -1458,7 +1844,7 @@ def main():
             return 0
         decision, reason = evaluate(payload)
     except Exception as e:  # never crash, never silently allow
-        decision, reason = "ask", "guard error (%s)" % type(e).__name__
+        decision, reason = "ask", DANGER + "guard error (%s)" % type(e).__name__
     if decision:
         try:
             emit(decision, reason)
