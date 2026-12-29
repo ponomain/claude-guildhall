@@ -16,10 +16,10 @@ You need:
 Read [what gets logged](#what-gets-logged) first, then run in PowerShell:
 
 ```powershell
-git clone --branch v0.3.0 https://github.com/ponomain/claude-guildhall; py claude-guildhall\install.py
+git clone --branch v0.4.0 https://github.com/ponomain/claude-guildhall; py claude-guildhall\install.py
 ```
 
-`v0.3.0` is a release tag, so you run a released version and not whatever is on `main` today. Tags here are not signed, and whoever controls the repository can move one.
+`v0.4.0` is a release tag, so you run a released version and not whatever is on `main` today. Tags here are not signed, and whoever controls the repository can move one.
 
 The installer asks which parts you want and, with `logging`, which client or NDA folders must never be logged. With `guard` it also asks whether to turn off [shell lines in skills](docs/install-common.md#skill-settings) and whether to install the [danger card](docs/install-common.md#danger-card). It shows the plan and applies it only after you type `yes`. Keep the cloned folder: you need it to update and uninstall.
 
@@ -70,11 +70,11 @@ The guard is not a sandbox: it catches common dangerous commands, not every one.
 
 ## Update or uninstall
 
-Run these in the folder that contains `claude-guildhall`. To update, use the tag of the release you want from the [releases page](https://github.com/ponomain/claude-guildhall/releases) in place of `v0.3.0`:
+Run these in the folder that contains `claude-guildhall`. To update, use the tag of the release you want from the [releases page](https://github.com/ponomain/claude-guildhall/releases) in place of `v0.4.0`:
 
 ```powershell
 git -C claude-guildhall fetch --tags
-git -C claude-guildhall checkout v0.3.0
+git -C claude-guildhall checkout v0.4.0
 py claude-guildhall\install.py
 ```
 

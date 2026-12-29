@@ -41,5 +41,5 @@ When you change or add a message in `github_guard.py` or `skill_guard.py`, updat
 - Neither `web` agent was tried on a larger or a TypeScript project. `tutor`, extended to cover JavaScript/TypeScript, ran once on the same exercise: it explained the model timeout with line references that matched the code, wrote no code and asked one check question. Its graded hints and mock interview were not tried in JavaScript.
 - The repository holds no record of such runs for the JVM agents.
 - The tests start the hook scripts as an argument list without a shell, not through Claude Code itself.
-- The danger card passed both `claude plugin` commands above on Claude Code 2.1.358. A copy installed by `install.py` has not been tried in the desktop app.
+- The danger card passed both `claude plugin` commands above on Claude Code 2.1.358. A copy installed by `install.py` under a new Windows account was tried in the desktop app: the card appeared, stayed while a message was queued, left after a refusal, Esc and an approval, and `/danger-band off` and `on` worked. Two questions waiting at once have not been tried.
 - Parts of the command-explanation hook's behaviour inside Claude Code are not checked live: [hook schema, section 5](hook-schema.md#5-command-explanation-hook-explain_guardpy-permissionrequest).
