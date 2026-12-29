@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # The branch rule requires a check with this exact name. Do not rename it or add
+  # path filters: a required check that never reports blocks the pull request.
+  tests:
+    name: tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Hook tests
+        run: python -I -m unittest discover -s common\hooks\tests -t common\hooks\tests
+      - name: GitHub guard tests
+        run: python -I -m unittest discover -s common\hooks\github_guard\tests
+      - name: Usage tests
+        run: python -I -m unittest discover -s common\usage\tests
+      - name: Checker tests
+        run: python -I -m unittest discover -s tools\tests
+      - name: Installer tests
+        run: python -I -m unittest discover -s guildhall_setup\tests -t .
+      - name: Check agent and skill files
+        run: python -I tools\check_agents.py .
+
+  # Not a required check. Pull requests only, so that a failure here cannot block
+  # release.yml, which calls this workflow.
+  danger-card:
+    name: danger-card
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Claude Code
+        run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - name: Validate the danger card
+        run: claude plugin validate common\hooks\mods\danger-band
+      - name: Test the danger card
+        run: claude plugin test common\hooks\mods\danger-band
