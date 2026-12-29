@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" alt="claude-guildhall logo" width="160"></p>
+
 # claude-guildhall
 
 Agents, skills, slash commands, hooks and token accounting that you install into your own Claude Code setup. This is an unofficial project, not affiliated with or endorsed by Anthropic; the installed files use the name `agent-stack`.

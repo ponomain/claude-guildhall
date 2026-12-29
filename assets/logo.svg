@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="192 192 640 640" width="640" height="640" role="img" aria-label="claude-guildhall">
+  <style>
+    .ink { fill: #101c2c; }
+    .ink-line { fill: none; stroke: #101c2c; stroke-width: 29; }
+    .ink-ring { fill: none; stroke: #101c2c; stroke-width: 10; }
+    .gold { fill: #d4a048; }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #e8e6e1; }
+      .ink-line, .ink-ring { stroke: #e8e6e1; }
+    }
+    /* Below this rendered width the rings turn into noise. */
+    @media (max-width: 48px) { .rings { display: none; } }
+  </style>
+  <path class="gold" d="M295 417 L512 276 L729 417 V451 L512 310 L295 451 Z"/>
+  <path class="gold" d="M342 395 H370 V700 H342 Z M654 395 H682 V700 H654 Z"/>
+  <path class="ink-line" d="M412.5 745 V549 A99.5 99.5 0 0 1 611.5 549 V745"/>
+  <path class="ink" d="M500.5 449 H523.5 V798 H500.5 Z"/>
+  <path class="ink-line" d="M291.5 370 V570 C291.5 634 322 684 380 724 C420 753 466 778 512 802 C558 778 604 753 644 724 C702 684 732.5 634 732.5 570 V370"/>
+  <path class="ink" d="M218 400 L512 207 L806 400 L790 424 L512 242 L234 424 Z"/>
+  <g class="rings">
+    <circle class="ink-ring" cx="466" cy="607" r="16"/>
+    <circle class="ink" cx="466" cy="586" r="7"/>
+    <circle class="ink-ring" cx="558" cy="607" r="16"/>
+    <circle class="ink" cx="558" cy="586" r="7"/>
+  </g>
+</svg>
