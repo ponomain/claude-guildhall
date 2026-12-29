@@ -1,6 +1,6 @@
 """claude-guildhall installer (Windows, Python 3.12+, standard library only, no network).
 
-Order: checks, parts, exclusions, skill settings, plan, "yes", files, exclude/setup, guard self-check,
+Order: checks, parts, exclusions, skill settings, danger card, plan, "yes", files, exclude/setup, guard self-check,
 settings.json, manifest. A failure after the first file write puts every file back; exclusions stay.
 `onFailure: block` never goes on Edit|Write|NotebookEdit. Behaviour and exit codes: docs/install-common.md.
 """
@@ -92,6 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--skill-limits", choices=("yes", "no"),
                    help="with guard: turn off `!` shell lines in skills and commands, and ask before "
                         "`npx skills` (default: your last answer, else yes)")
+    p.add_argument("--danger-band", choices=("yes", "no"),
+                   help="with guard: show a red card above the prompt, in the desktop app only, while a "
+                        "question marked DANGER waits (default: your last answer, else yes)")
     return p
 
 
@@ -116,7 +119,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     if args.exclude and args.no_exclude:
         raise ArgError("--exclude and --no-exclude exclude each other")
     if args.uninstall and (args.parts is not None or args.exclude or args.no_exclude or args.on_conflict
-                           or args.skill_limits):
+                           or args.skill_limits or args.danger_band):
         raise ArgError("--uninstall takes only --dry-run and --yes")
     if args.parts is not None:
         names = {x.strip() for x in args.parts.split(",") if x.strip()}
@@ -291,6 +294,60 @@ def select_skill_limits(args, manifest, parts: set[str], input_fn, out) -> bool 
         "Claude Code ask before `npx skills`. The cost: your other skills and commands that use `!` lines stop "
         "running them. The stack's own files use none.")
     return ask_yes_no(input_fn, out, "Turn off `!` lines and ask before `npx skills`?", default)
+
+
+def select_danger_band(args, manifest, parts: set[str], input_fn, out) -> bool | None:
+    """The answer to remember, by the rules of `select_skill_limits`."""
+    previous = manifest.danger_band if manifest else None
+    if "guard" not in parts:
+        if args.danger_band:
+            raise ArgError("--danger-band needs the guard part")
+        return previous
+    if args.danger_band:
+        return args.danger_band == "yes"
+    default = True if previous is None else previous
+    if args.yes or (args.dry_run and args.parts is not None):
+        return default
+    out("The danger card is a red card above the prompt while a guard question marked DANGER waits for your answer. "
+        "Only the Claude desktop app shows it; the guard asks the same questions without it. Yes also adds the "
+        f"card's folder to {st.PLUGIN_DIRS_KEY} under `env` in settings.json, so Claude Code loads its code in "
+        "every session.")
+    return ask_yes_no(input_fn, out, "Install the danger card?", default)
+
+
+def danger_band_dir(claude: Path) -> str:
+    return (claude / parts_mod.DANGER_BAND).as_posix()
+
+
+def connect_problem(settings: dict, folder: str, foreign: list[str], owned: str | None) -> str | None:
+    """Why the card's folder cannot be added to settings.json, None if it can. `foreign`: files kept in it
+    that this installer did not write; `owned`: the entry an earlier run added."""
+    if foreign and (owned or not st.lists_dir(st.plugin_dirs(settings), folder)):
+        return (f"you keep files there that this installer did not write ({', '.join(foreign)}), and Claude Code "
+                "would run their code in every session. To use the card, move them away or choose to replace them "
+                "(--on-conflict replace, your copies are backed up) and run install.py again")
+    if os.pathsep in folder:
+        return f"its path contains `{os.pathsep}`, which separates the folders in {st.PLUGIN_DIRS_KEY}"
+    # A terminal inside a session inherits the entry of settings.json, so the card's own folder is no obstacle.
+    others = [e for e in os.environ.get(st.PLUGIN_DIRS_KEY, "").split(os.pathsep)
+              if e.strip() and not st.lists_dir(e, folder)]
+    if others and st.plugin_dirs(settings) is None:
+        return (f"{st.PLUGIN_DIRS_KEY} is set in your environment but not in settings.json, and a value there "
+                "could replace yours. Add the folder to your own variable, if it is not there yet")
+    return None
+
+
+def note_users_entry(before: dict, after: dict, folder: str, out) -> None:
+    """The card's files go, but an entry the installer did not add stays and now names a missing folder."""
+    try:
+        in_settings = st.plugin_dirs(before) is not None
+        value = st.plugin_dirs(after) if in_settings else os.environ.get(st.PLUGIN_DIRS_KEY)
+    except st.SettingsError:
+        return
+    if st.lists_dir(value, folder):
+        out(f"Note: {st.PLUGIN_DIRS_KEY} in {'settings.json' if in_settings else 'your environment'} lists {folder}. "
+            "This installer did not add that entry and leaves it, but the folder's files are removed: "
+            "delete the entry yourself.")
 
 
 def _version_text(version) -> str:
@@ -480,6 +537,13 @@ def show_plan(out, claude: Path, parts: set[str], p: plan_mod.Plan, stale, added
             out("No client or NDA folders to exclude.")
 
 
+def show_band(out, band: st.PluginDir) -> None:
+    for verb, items in (("remove from", band.removed), ("add to", band.added)):
+        if items:
+            out(f"settings.json: {verb} env.{st.PLUGIN_DIRS_KEY} (the danger card):")
+            out("\n".join(f"  {x}" for x in items))
+
+
 def _owned(h: st.HookEntry, claude: Path, files: dict[str, str]) -> bool:
     """An already-present hook counts as ours if it runs a script this manifest installed."""
     script = st.script_path(h.words())
@@ -535,7 +599,7 @@ def _restore_settings(path: Path, original: bytes | None) -> None:
 
 
 def execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale, desired, excludes, out,
-            limits_answer=None, limits_wanted=None) -> int:
+            limits_answer=None, limits_wanted=None, band_answer=None, band_wanted=None) -> int:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     original = settings_path.read_bytes() if settings_path.exists() else None
     saved = st.backup(settings_path, stamp) if original is not None else None
@@ -559,9 +623,14 @@ def execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale,
         loaded = st.load(settings_path)
         merged, added, already, upgraded = st.merge(loaded, desired)
         merged = st.apply_on_failure(merged, desired)[0]
-        limits = st.apply_skill_limits(merged, limits_wanted or {}, p.previous.settings if p.previous else {})
-        merged = limits.settings
+        owned = p.previous.settings if p.previous else {}
+        limits = st.apply_skill_limits(merged, limits_wanted or {}, owned)
+        band = st.apply_plugin_dir(limits.settings, band_wanted, owned.get("plugin_dir"))
+        merged = band.settings
         new_manifest.skill_limits, new_manifest.settings = limits_answer, limits.owned
+        new_manifest.danger_band = band_answer
+        if band.owned:
+            new_manifest.settings["plugin_dir"] = band.owned
         check_guard(merged, desired, claude)  # before anything is connected
         if merged != loaded:
             st.write_atomic(settings_path, merged)  # hooks only after the exclusions
@@ -622,7 +691,11 @@ def uninstall_flow(args, claude, settings_path, current, manifest, input_fn, out
     entries = manifest.hook_entries()
     without_hooks = st.remove(current, entries)
     limits = st.apply_skill_limits(without_hooks, {}, manifest.settings)
-    new_settings = limits.settings
+    try:
+        band = st.apply_plugin_dir(limits.settings, None, manifest.settings.get("plugin_dir"))
+    except st.SettingsError as exc:
+        raise CheckFailed(f"{exc}; fix it first") from None
+    new_settings = band.settings
     settings_change = new_settings != current
     out(f"Claude folder: {claude}")
     out(f"Files to remove ({len(manifest.files)}; files edited after install are kept):")
@@ -635,6 +708,9 @@ def uninstall_flow(args, claude, settings_path, current, manifest, input_fn, out
     if limits.removed:
         out("settings.json: remove the skill settings this installer added:")
         out("\n".join(f"  {x}" for x in limits.removed))
+    show_band(out, band)
+    if any(d.startswith(parts_mod.DANGER_BAND + "/") for d in manifest.files):
+        note_users_entry(current, new_settings, danger_band_dir(claude), out)
     out(f"Kept: logs, reports and settings of the data folder {claude / 'agent-stack'}.")
     if args.dry_run:
         out("Dry run: nothing was changed.")
@@ -705,15 +781,19 @@ def run(args, input_fn, out) -> int:
     if "logging" in parts:
         check_data_dir(args, current, logging_new, excludes, out, claude)
     limits_answer = select_skill_limits(args, manifest, parts, input_fn, out)
+    band_answer = select_danger_band(args, manifest, parts, input_fn, out)
+    band_on = bool(band_answer) and "guard" in parts
+    band_dir = danger_band_dir(claude)
 
     try:
-        p = plan_mod.build_plan(REPO, claude, parts, manifest, tokens)
+        p = plan_mod.build_plan(REPO, claude, parts, manifest, tokens, band_on)
         desired = st.hooks_from_example(example, parts, tokens, on_failure=on_failure_supported(version))
         stale = st.stale_entries(manifest.hook_entries() if manifest else [], desired)
         preview, added, already, upgraded = st.merge(st.remove(current, stale), desired)
         preview, failure_added, failure_kept = st.apply_on_failure(preview, desired)
         limits_wanted = st.skill_limits_from_example(example) if limits_answer and "guard" in parts else {}
-        limits = st.apply_skill_limits(preview, limits_wanted, manifest.settings if manifest else {})
+        owned = manifest.settings if manifest else {}
+        limits = st.apply_skill_limits(preview, limits_wanted, owned)
     except (plan_mod.PlanError, st.SettingsError, mf.ManifestError) as exc:
         raise CheckFailed(str(exc)) from None
     show_plan(out, claude, parts, p, stale, added, already, upgraded, excludes, logging_new,
@@ -727,9 +807,24 @@ def run(args, input_fn, out) -> int:
             on_conflict = "replace" if replace else "skip"
         else:
             on_conflict = "skip"
+    prefix = parts_mod.DANGER_BAND + "/"
+    foreign = [a.dest.removeprefix(prefix) for a in p.conflict if on_conflict == "skip"
+               and a.dest.startswith(prefix) and not (manifest and a.dest in manifest.files)]
+    try:
+        band_problem = connect_problem(current, band_dir, foreign, owned.get("plugin_dir")) if band_on else None
+        band_wanted = band_dir if band_on and not band_problem else None
+        band = st.apply_plugin_dir(limits.settings, band_wanted, owned.get("plugin_dir"))
+    except st.SettingsError as exc:
+        raise CheckFailed(str(exc)) from None
+    show_band(out, band)
+    if band_problem:
+        out(f"Note: the danger card is not connected in settings.json: {band_problem}. Folder: {band_dir}")
+    if any(a.dest.startswith(prefix) for a in p.remove):
+        note_users_entry(current, band.settings, band_dir, out)
     changes = (p.create or p.update or p.remove or (p.conflict and on_conflict == "replace") or stale or added
                or upgraded or failure_added or excludes or manifest is None or set(manifest.parts) != parts
-               or limits.added or limits.removed or limits_answer != manifest.skill_limits)
+               or limits.added or limits.removed or limits_answer != manifest.skill_limits
+               or band.added or band.removed or band_answer != manifest.danger_band)
     if not changes:
         out("Nothing to change.")
         return EXIT_OK
@@ -739,7 +834,7 @@ def run(args, input_fn, out) -> int:
     if not args.yes and _ask(input_fn, "Type yes to apply these changes: ").strip().lower() != "yes":
         raise Cancelled
     return execute(claude, settings_path, p, parts, previous_parts, on_conflict, stale, desired, excludes, out,
-                   limits_answer, limits_wanted)
+                   limits_answer, limits_wanted, band_answer, band_wanted)
 
 
 def main(argv: list[str], input_fn=input, out=print) -> int:

@@ -167,12 +167,12 @@ def _prune(folder: Path, claude_home: Path) -> None:
 
 
 def build_plan(repo: Path, claude_home: Path, parts: set[str], manifest: Manifest | None,
-               tokens: dict[str, str]) -> Plan:
+               tokens: dict[str, str], danger_band: bool = False) -> Plan:
     parts = parts_mod.resolve(parts)
     prev = manifest.files if manifest else {}
     plan = Plan(sorted(parts), manifest)
     wanted = set()
-    for spec in parts_mod.files_for(repo, parts):
+    for spec in parts_mod.files_for(repo, parts, danger_band):
         wanted.add(spec.dest)
         try:
             raw = spec.src.read_bytes()

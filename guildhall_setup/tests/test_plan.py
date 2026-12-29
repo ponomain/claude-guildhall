@@ -94,7 +94,7 @@ class PartsTests(unittest.TestCase):
                          {d for d in dests if not d.startswith(("skills/", "agents/"))})
 
     def test_every_source_file_exists_in_repo(self):
-        specs = parts.files_for(REPO, set(parts.PART_NAMES))
+        specs = parts.files_for(REPO, set(parts.PART_NAMES), danger_band=True)
         missing = [s.src for s in specs if not s.src.is_file()
                    and s.src.relative_to(REPO).as_posix() != GUILDHALL]  # Task 4 adds guildhall.md
         self.assertEqual([], missing)
@@ -110,7 +110,7 @@ class PartsTests(unittest.TestCase):
                              spec.src.parent.parent.name == "common")
 
     def test_every_dest_is_allowed(self):
-        for spec in parts.files_for(REPO, set(parts.PART_NAMES)):
+        for spec in parts.files_for(REPO, set(parts.PART_NAMES), danger_band=True):
             mf.check_dest(spec.dest)
 
 
@@ -122,7 +122,10 @@ class ManifestTests(FakeHomeTestCase):
         self.assertIsNone(mf.load(self.claude / "nowhere"))
 
     def test_rejects_unsafe_dest(self):
-        for dest in ("../x.md", "C:/x.md", "/x.md", "settings.json", "agents/../../x", "agents\\x.md", ""):
+        for dest in ("../x.md", "C:/x.md", "/x.md", "settings.json", "agents/../../x", "agents\\x.md", "",
+                     "agents/.claude-plugin", "skills/x/.claude-plugin/plugin.json",
+                     "agent-stack/hooks/mods/danger-band/.claude-plugin/x.json",
+                     "agent-stack/backup/20260101-000000/skills/.claude-plugin/plugin.json"):
             with self.subTest(dest=dest), self.assertRaises(mf.ManifestError):
                 mf.check_dest(dest)
         path = mf.manifest_path(self.claude)

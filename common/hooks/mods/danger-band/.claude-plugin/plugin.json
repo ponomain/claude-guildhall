@@ -1,0 +1,6 @@
+{
+  "name": "danger-band",
+  "version": "0.1.0",
+  "description": "Red band above the prompt while a permission question marked DANGER is waiting",
+  "types": "./types/index.d.ts"
+}

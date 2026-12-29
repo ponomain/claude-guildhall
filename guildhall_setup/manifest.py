@@ -1,8 +1,9 @@
 """The install manifest: `<CLAUDE_HOME>/agent-stack/install-manifest.json`.
 
 It lists the installed parts, each file with the SHA-256 of what was written, the owned hook entries,
-backups, and the answer about the skill settings with the values it added; update and uninstall touch
-only what it lists. Because uninstall deletes those files, `load` refuses a path outside the installer's folders and a backup outside `agent-stack/backup/`.
+backups, and the answers about the skill settings and the danger card with the values they added;
+update and uninstall touch only what it lists. Because uninstall deletes those files, `load` refuses
+a path outside the installer's folders and a backup outside `agent-stack/backup/`.
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .parts import PART_NAMES
+from .parts import DANGER_BAND, PART_NAMES
 from .settings import HookEntry, SettingsError, dumps, write_bytes_atomic
 
 VERSION = 1
@@ -19,6 +20,7 @@ MANIFEST = "agent-stack/install-manifest.json"
 ROOTS = ("agents", "skills", "commands", "agent-stack", "jvm-backend", "local-ai")
 _SEGMENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_. -]*$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
+_CARD_JSON = f"{DANGER_BAND}/.claude-plugin/plugin.json".split("/")
 
 
 class ManifestError(ValueError):
@@ -33,7 +35,9 @@ class Manifest:
     hooks: list[dict] = field(default_factory=list)
     backups: dict[str, str] = field(default_factory=dict)
     skill_limits: bool | None = None  # None: never asked
-    settings: dict = field(default_factory=dict)  # `owned` of settings.apply_skill_limits
+    # `owned` of settings.apply_skill_limits, plus "plugin_dir": `owned` of settings.apply_plugin_dir
+    settings: dict = field(default_factory=dict)
+    danger_band: bool | None = None  # None: never asked
 
     def hook_entries(self) -> list[HookEntry]:
         return [HookEntry.from_dict(h) for h in self.hooks]
@@ -45,8 +49,11 @@ def manifest_path(claude_home: Path) -> Path:
 
 def check_dest(dest: str) -> None:
     parts = dest.split("/")
+    # The card's plugin.json, installed or backed up, is the only path with a segment that starts with a dot.
+    is_card_json = parts == _CARD_JSON or parts[:2] == ["agent-stack", "backup"] and parts[3:] == _CARD_JSON
     if (not dest or "\\" in dest or ":" in dest or len(parts) < 2 or parts[0] not in ROOTS
-            or not all(_SEGMENT.match(p) and not p.endswith((".", " ")) for p in parts)):
+            or not all(is_card_json and p == ".claude-plugin" or _SEGMENT.match(p) and not p.endswith((".", " "))
+                       for p in parts)):
         raise ManifestError(f"not an installable destination: {dest!r}")
 
 
@@ -72,6 +79,8 @@ def validate(m: Manifest) -> None:
     if (m.skill_limits not in (None, True, False) or not isinstance(m.settings, dict)
             or not isinstance(m.settings.get("ask", []), list)):
         raise ManifestError("bad skill settings record")
+    if m.danger_band not in (None, True, False) or not isinstance(m.settings.get("plugin_dir", ""), str):
+        raise ManifestError("bad danger card record")
     try:
         m.hook_entries()
     except SettingsError as exc:
@@ -90,7 +99,7 @@ def load(claude_home: Path) -> Manifest | None:
         data = json.loads(raw.decode("utf-8-sig"))
         m = Manifest(int(data["version"]), [str(p) for p in data["parts"]], dict(data["files"]),
                      list(data["hooks"]), dict(data["backups"]),
-                     data.get("skill_limits"), data.get("settings", {}))
+                     data.get("skill_limits"), data.get("settings", {}), data.get("danger_band"))
     except (UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
         raise ManifestError(f"the manifest is damaged ({type(exc).__name__})") from None
     validate(m)

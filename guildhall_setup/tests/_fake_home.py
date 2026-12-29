@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
-CLEARED = ("CLAUDE_CONFIG_DIR", "AGENT_STACK_DATA", "AGENT_STACK_LOG")
+CLEARED = ("CLAUDE_CONFIG_DIR", "AGENT_STACK_DATA", "AGENT_STACK_LOG", "CLAUDE_CODE_PLUGIN_DIRS")
 
 # Used only when Task 4's common/commands/guildhall.md is not in the repository yet.
 PLACEHOLDER_GUILDHALL = """\

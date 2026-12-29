@@ -20,10 +20,10 @@ What it does with your choice and your files:
 - `/guildhall` is installed with every selection. `jvm`, `local-ai`, `llm-app` and `web` add no hooks, and `tokens` adds `logging`.
 - On a later run your previous choice is the default. Answering no to an installed part removes its hooks and files, except files you edited.
 - A same-named file that the installer did not write, or that you edited after install, is kept unless you choose to replace it. A replaced file is first copied to `agent-stack\backup\`.
-- `--dry-run` asks the same questions about parts and skill settings (with `--parts` it asks nothing), shows the plan and changes nothing.
-- `--uninstall` lists what it will remove and asks for `yes`. It removes the hook entries first (including the older one-string form) and the skill settings it added, then the installed files you have not edited, and puts back copies it replaced.
+- `--dry-run` asks the same questions about parts, skill settings and the danger card (with `--parts` it asks nothing), shows the plan and changes nothing.
+- `--uninstall` lists what it will remove and asks for `yes`. It removes the hook entries first (including the older one-string form) and the skill settings and danger card entry it added, then the installed files you have not edited, and puts back copies it replaced.
 - Folders left empty by a removal are deleted, except `agents`, `skills`, `commands` and `agent-stack` themselves. Logs, reports and other data under `agent-stack\` are never removed, and nothing is written through a link or junction below `.claude`.
-- In `settings.json` it adds its own hook entries and, with `guard` and your yes, the [skill settings](#skill-settings), nothing else. An older one-string entry of this stack is converted in place to the exec form, keeping its matcher, timeout and other keys, and any further copy of it is dropped. A `settings.json` of unexpected shape, or one that is a link, is refused before any change.
+- In `settings.json` it adds its own hook entries and, with `guard` and your yes, the [skill settings](#skill-settings) and the [danger card](#danger-card) entry, nothing else. An older one-string entry of this stack is converted in place to the exec form, keeping its matcher, timeout and other keys, and any further copy of it is dropped. A `settings.json` of unexpected shape, or one that is a link, is refused before any change.
 
 To install without questions, run this in the repository folder. `--no-exclude` states that you have no client or NDA folders.
 
@@ -31,11 +31,11 @@ To install without questions, run this in the repository folder. `--no-exclude` 
 py install.py --yes --parts logging,guard --no-exclude
 ```
 
-With `logging`, `--yes` needs `--no-exclude` or `--exclude PATH` (repeatable). On a first run without `--parts` it installs `logging` and `guard`, and `--on-conflict replace` replaces the files it would otherwise keep. `--skill-limits yes|no` answers the question about the skill settings; without it `--yes` uses your last answer, or yes the first time.
+With `logging`, `--yes` needs `--no-exclude` or `--exclude PATH` (repeatable). On a first run without `--parts` it installs `logging` and `guard`, and `--on-conflict replace` replaces the files it would otherwise keep. `--skill-limits yes|no` answers the question about the skill settings; without it `--yes` uses your last answer, or yes the first time. `--danger-band yes|no` does the same for the danger card.
 
 ### Skill settings
 
-With `guard` the installer asks one question, default yes, and adds to `settings.json`:
+With `guard` the installer asks whether to add these to `settings.json`, default yes:
 
 - `"disableSkillShellExecution": true`. A skill or custom command can hold `!` lines, shell commands that run while it loads, with no permission prompt and no `PreToolUse` hook. With the setting Claude Code (2.1.91 or later) puts a placeholder in their place. This covers all your skills and commands, plugins included, so those that need the output of such lines stop working as intended. The stack's own files use none.
 - `permissions.ask` rules `Bash(npx skills*)`, `Bash(npx -y skills*)`, `PowerShell(npx skills*)` and `PowerShell(npx -y skills*)`: a prompt before the `skills` installer runs, even if the skill guard fails. Other runners (`pnpm dlx`, `bunx`) and other spellings are left to the skill guard.
@@ -43,6 +43,30 @@ With `guard` the installer asks one question, default yes, and adds to `settings
 Values you already have stay as they are: your own `disableSkillShellExecution: false` is reported and kept, and your `permissions` rules are not changed or repeated. Answering no later, dropping `guard` or uninstalling removes only what the installer added.
 
 The setting does not cover skills bundled with Claude Code. A project's `.claude\settings.local.json` can set it back to `false`, and before Claude Code 2.1.353 so can its `.claude\settings.json`.
+
+### Danger card
+
+With `guard` the installer also asks, default yes, whether to install the danger card: a red card above the prompt that shows the command and its explanation while a question marked `DANGER` waits for your answer. Only the Claude desktop app shows it, and the guard asks the same questions without it. `/danger-band off` hides the card, `/danger-band on` brings it back.
+
+Yes copies the card to `agent-stack\hooks\mods\danger-band` and adds that folder to `CLAUDE_CODE_PLUGIN_DIRS` under `env` in `settings.json`, after any folders already there. Claude Code then loads the card's code in every session. Answering no later, dropping `guard` or uninstalling removes the files and the entry. An entry that was there before the installer ran stays, and the installer tells you that it points to a removed folder.
+
+The installer finds its entry by folder. If you rewrite the entry (for example with `~`) or repeat it, every entry for that folder is removed. An empty `CLAUDE_CODE_PLUGIN_DIRS` or an empty `env` that you had before the install is not put back.
+
+The installer does not add the entry, and says why, in three cases:
+
+- The card's folder holds a same-named file that the installer did not write, and you keep it. Claude Code would run that file's code in every session. Move the file away or choose to replace it, then run `install.py` again.
+- `CLAUDE_CODE_PLUGIN_DIRS` lists other folders in your environment but is not set in `settings.json`, where a value could replace yours. Add the folder to your own variable.
+- The path of the folder contains `;`, which separates the folders in the variable.
+
+When Claude Code loads the card, it writes a `.claude-plugin\types` folder into the card's folder. The installer does not remove it; after an uninstall you can delete `agent-stack\hooks\mods` yourself.
+
+Before you go back to v0.3.0, uninstall with the newer version, or remove only the card with it:
+
+```powershell
+py install.py --danger-band no
+```
+
+While the card is installed, the v0.3.0 installer stops with "not an installable destination", also with `--dry-run` and `--uninstall`. Its advice to fix or restore the manifest does not help here. v0.3.0 also drops your answer about the card when it changes the installation, so with a newer version later, answer the question again or pass `--danger-band no`; `--yes` alone installs the card.
 
 ### Exit codes and checks
 
@@ -133,6 +157,15 @@ Copy-Item "<STACK_DIR>\common\hooks\skill_guard.py" "<HOOKS_DIR>/"
 ```
 
 Copies the skill guard into `<CLAUDE_HOME>\agent-stack\hooks`; overwrites a same-named file; touches nothing else; undo by deleting it. It uses the parser of `github_guard\github_guard.py`, so copy that folder too.
+
+Optional, the [danger card](#danger-card):
+
+```powershell
+New-Item -ItemType Directory -Force "<HOOKS_DIR>/mods"
+Copy-Item -Recurse "<STACK_DIR>\common\hooks\mods\danger-band" "<HOOKS_DIR>/mods/danger-band"
+```
+
+Creates the `mods` folder and copies the card into it, with its test; Step 8 connects it. Undo by deleting `mods\danger-band`. If that folder already exists, delete it first, or the copy nests inside it.
 
 ## 5. Exclude client and NDA projects (required, before first use)
 
@@ -240,6 +273,14 @@ The second `Bash|PowerShell|Monitor` entry under `PreToolUse` is the skill guard
 
 Optional: to add the [skill settings](#skill-settings) by hand, copy `disableSkillShellExecution` and the `permissions.ask` rules from the example, adding the rules to your own `ask` list if you have one. Undo by deleting them.
 
+Optional: to connect the [danger card](#danger-card) copied in Step 4, add its folder to `env` at the top level of `settings.json`:
+
+```json
+"env": {"CLAUDE_CODE_PLUGIN_DIRS": "<HOOKS_DIR>/mods/danger-band"}
+```
+
+If you already have an `env` object, put the key inside it. If the variable already has a value, there or in your Windows environment, add the folder to that value after a `;`. Undo by deleting the folder from the value, or the key if nothing else is in it.
+
 ### Secret file rules
 
 Optional, and only by hand: `install.py` does not add these rules, and leaves them alone if you do. Copy the `permissions.deny` rules you want from the example into your own `deny` list. They need no hook and apply in every project.
@@ -346,8 +387,8 @@ Run with `& '<PY>' -I '<HOOKS_DIR>/agent_stack_cli.py' <subcommand>`. The kill s
 
 ## 12. Rollback
 
-1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form, and the skill settings and secret file rules if you added them), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
-2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `memorize-clear.md`, `retro-review.md`, `review-reminder.md`, `explain.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 8 hook files, `explain_guard.py`, `skill_guard.py` and `github_guard\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
+1. Remove the merged entries from `<CLAUDE_HOME>\settings.json` (every entry whose `command` or `args` names a script in `<HOOKS_DIR>`, in either the exec form or the older one-string form, and the skill settings, the danger card's folder in `CLAUDE_CODE_PLUGIN_DIRS` and the secret file rules if you added them), or restore the backup: `Copy-Item "<CLAUDE_HOME>\settings.json.bak" "<CLAUDE_HOME>\settings.json" -Force` (this also drops any other change made since Step 2, including Step 3; if you did Step 3 and restore the backup, redo it).
+2. Delete the copied files: `guildhall.md`, `jvm.md`, `local-ai.md`, `memorize.md`, `memorize-clear.md`, `retro-review.md`, `review-reminder.md`, `explain.md`, `privacy.md` in `<CLAUDE_HOME>\commands\`, `retro-analyst.md` in `<CLAUDE_HOME>\agents\`, `DELEGATION.md` in `<CLAUDE_HOME>\agent-stack\`, and the 8 hook files, `explain_guard.py`, `skill_guard.py`, `github_guard\` and `mods\` in `<HOOKS_DIR>`. Do this after item 1: Python exits with code 2 when a script is missing, and Claude Code treats exit code 2 from a hook as a block on events that allow blocking.
 3. If you did Step 9, delete the pasted block from your `CLAUDE.md`. If you did Step 14, also follow its "Remove" part.
 4. Optionally delete the data or the whole `<CLAUDE_HOME>\agent-stack` folder (not recoverable).
 5. Close and restart **every** open Claude Code session (this applies after `install.py --uninstall` too). [VERIFY] whether a running session reloads changed hooks: if it does not, it may still run the removed guard, and with the script gone Python exits with code 2, which blocks every command, GitHub MCP call and file edit there.

@@ -13,9 +13,20 @@ py -3.12 -I -m unittest discover -s guildhall_setup\tests -t .
 py -3.12 -I tools\check_agents.py .
 ```
 
-The last command checks the agent and skill files, `common\` and `docs\`; it also runs `tools\check_local_ai.py`. Exit code 0 means no findings, 1 means findings, 2 means bad arguments, a wrong repository path or a bad private folder.
+`tools\check_agents.py` checks the agent and skill files, `common\` and `docs\`; it also runs `tools\check_local_ai.py`. Exit code 0 means no findings, 1 means findings, 2 means bad arguments, a wrong repository path or a bad private folder.
 
 The checker takes an optional `--private DIR` (or the variable `AGENT_STACK_PRIVATE`): the maintainer's own folder with a personal name list and baseline agent files, which is not part of this repository. Without it those checks are skipped, a note says so, and the generic checks still run.
+
+The [danger card](install-common.md#danger-card) is a Claude Code mod with its own test. These two commands start Claude Code, which writes to your home folder:
+
+```powershell
+claude plugin validate common\hooks\mods\danger-band
+claude plugin test common\hooks\mods\danger-band
+```
+
+`validate` ends with "Validation passed with warnings": the card has no icon, which only the plugin directory needs.
+
+When you change or add a message in `github_guard.py` or `skill_guard.py`, update the `RU` table in `common\hooks\mods\danger-band\hooks\register.tsx` too. No test compares them, and a message missing from the table stays in English on the Russian card.
 
 ## What has and has not been verified
 
@@ -30,4 +41,5 @@ The checker takes an optional `--private DIR` (or the variable `AGENT_STACK_PRIV
 - Neither `web` agent was tried on a larger or a TypeScript project. `tutor`, extended to cover JavaScript/TypeScript, ran once on the same exercise: it explained the model timeout with line references that matched the code, wrote no code and asked one check question. Its graded hints and mock interview were not tried in JavaScript.
 - The repository holds no record of such runs for the JVM agents.
 - The tests start the hook scripts as an argument list without a shell, not through Claude Code itself.
+- The danger card passed both `claude plugin` commands above on Claude Code 2.1.358. A copy installed by `install.py` has not been tried in the desktop app.
 - Parts of the command-explanation hook's behaviour inside Claude Code are not checked live: [hook schema, section 5](hook-schema.md#5-command-explanation-hook-explain_guardpy-permissionrequest).

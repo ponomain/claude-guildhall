@@ -2,6 +2,9 @@
 __pycache__/
 *.py[cod]
 
+# Types that Claude Code writes into a mod when it loads it
+common/hooks/mods/*/.claude-plugin/types/
+
 # Claude Code settings and their backups: local paths and permissions.
 # settings.example.json is not matched and stays tracked.
 settings.json

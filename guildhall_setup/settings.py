@@ -21,6 +21,7 @@ SCRIPT_PARTS = {"agent_log.py": "logging", "review_reminder.py": "logging", "git
 # Hook tokens of the example; the other render tokens never appear in settings.json.
 HOOK_TOKENS = ("<PY>", "<HOOKS_DIR>")
 SKILL_SHELL_KEY = "disableSkillShellExecution"
+PLUGIN_DIRS_KEY = "CLAUDE_CODE_PLUGIN_DIRS"
 
 _WORD = re.compile(r'"([^"]*)"|\'([^\']*)\'|(\S+)')
 
@@ -397,6 +398,62 @@ def apply_skill_limits(settings: dict, wanted: dict, owned: dict) -> SkillLimits
     if set(mine + new) - set(drop):
         result.owned["ask"] = [r for r in mine + new if r not in drop]
     return result
+
+
+@dataclass
+class PluginDir:
+    """Result of `apply_plugin_dir`; `owned` is the entry this installer added, None if it is the user's."""
+
+    settings: dict
+    owned: str | None
+    added: list[str]
+    removed: list[str]
+
+
+def plugin_dirs(settings: dict) -> str | None:
+    """`env.CLAUDE_CODE_PLUGIN_DIRS`, None if it is not set."""
+    env = settings.get("env", {})
+    if not isinstance(env, dict):
+        raise SettingsError("`env` must be a JSON object")
+    value = env.get(PLUGIN_DIRS_KEY)
+    if PLUGIN_DIRS_KEY in env and not isinstance(value, str):
+        raise SettingsError(f"env.{PLUGIN_DIRS_KEY} must be a string")
+    return value
+
+
+def _dir_key(path: str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.expanduser(path.strip())))
+
+
+def lists_dir(value: str | None, path: str) -> bool:
+    """Whether a CLAUDE_CODE_PLUGIN_DIRS value holds `path`, in any spelling (`~`, slashes, case)."""
+    return any(e.strip() and _dir_key(e) == _dir_key(path) for e in (value or "").split(os.pathsep))
+
+
+def apply_plugin_dir(settings: dict, wanted: str | None, owned: str | None) -> PluginDir:
+    """Add `wanted` unless it is listed already; remove `owned`, the entry of an earlier run, if it is
+    another folder or no longer wanted. All other entries stay as written."""
+    out = copy.deepcopy(settings)
+    if not wanted and not owned:
+        return PluginDir(out, None, [], [])
+    value = plugin_dirs(out)
+    entries = value.split(os.pathsep) if value else []
+    removed: list[str] = []
+    if owned and not (wanted and _dir_key(wanted) == _dir_key(owned)):
+        removed = [e for e in entries if lists_dir(e, owned)]
+        entries = [e for e in entries if e not in removed]
+        owned = None
+    added = [wanted] if wanted and not lists_dir(value, wanted) else []
+    if added:
+        owned = wanted
+    if added or removed:
+        if entries + added:
+            out.setdefault("env", {})[PLUGIN_DIRS_KEY] = os.pathsep.join(entries + added)
+        else:
+            del out["env"][PLUGIN_DIRS_KEY]
+            if not out["env"]:
+                del out["env"]
+    return PluginDir(out, owned, added, removed)
 
 
 def is_link(path: Path) -> bool:

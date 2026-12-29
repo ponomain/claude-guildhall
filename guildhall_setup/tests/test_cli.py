@@ -81,15 +81,15 @@ class InstallTests(CliTestCase):
         self.write_settings(FOREIGN)
         before = tree(self.claude)
         cases = (Answers(), Answers(KeyboardInterrupt()), Answers("n", "n", "n", "n", "y", "y", "n"),
-                 Answers("n", "n", "n", "n", "y", "y", "n", "n", ""),
-                 Answers("n", "n", "n", "n", "y", "y", "n", "n", "y"))
+                 Answers("n", "n", "n", "n", "y", "y", "n", "n", "", ""),
+                 Answers("n", "n", "n", "n", "y", "y", "n", "n", "y", "y"))
         for answers in cases:
             with self.subTest(answers=answers.answers[:]):
                 self.assertEqual(3, self.run_main(answers=answers))
                 self.assertEqual(before, tree(self.claude))
 
     def test_interactive_install_with_yes(self):
-        answers = Answers("n", "n", "", "", "", "", "", "y", "D:/work/client-a", "", "", "yes")
+        answers = Answers("n", "n", "", "", "", "", "", "y", "D:/work/client-a", "", "", "", "yes")
         self.assertEqual(0, self.run_main(answers=answers), self.output())
         excludes = (self.claude / "agent-stack" / "ai-log-exclude.txt").read_text(encoding="utf-8")
         self.assertIn("client-a", excludes)
@@ -373,7 +373,7 @@ class InstallTests(CliTestCase):
         self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
         self.assertEqual(3, self.run_main("--parts", "guard", answers=Answers("n")))
         self.assertEqual(before, tree(self.claude))
-        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("y", "", "yes")), self.output())
+        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("y", "", "", "yes")), self.output())
         self.assertIn("ai-log-response.ps1", json.dumps(st.load(self.settings_path)), "never removed by the installer")
         exec_legacy = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "C:/x/pwsh.exe",
                                                       "args": ["-File", "C:/x/ai-log-prompt.ps1"]}]}]}}
@@ -477,19 +477,20 @@ class SkillLimitsTests(CliTestCase):
                     self.assertEqual(0, self.run_main(*undo), self.output())
                     data = st.load(self.settings_path)
                     data.pop("hooks", None)
+                    data.pop("env", None)  # the danger card's entry, see DangerBandTests
                     self.assertEqual(before, data)
 
     def test_answer_is_shown_confirmed_and_remembered(self):
         for answer, want in (("", (True, self.RULES)), ("n", (None, None))):
             with self.subTest(answer=answer):
                 self.write_settings({})
-                self.assertEqual(3, self.run_main("--parts", "guard", answers=Answers(answer, "no")))
+                self.assertEqual(3, self.run_main("--parts", "guard", answers=Answers(answer, "", "no")))
                 self.assertEqual((None, None), self.current(), "nothing without the final yes")
                 self.assertEqual(want[0] is True, f"{self.KEY}: true" in self.output())
-                self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers(answer, "yes")), self.output())
+                self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers(answer, "", "yes")), self.output())
                 self.assertEqual(want, self.current())
                 before = tree(self.claude)
-                for argv, answers in ((["--yes"], None), (["--parts", "guard"], Answers(""))):
+                for argv, answers in ((["--yes"], None), (["--parts", "guard"], Answers("", ""))):
                     self.lines.clear()
                     self.assertEqual(0, self.run_main(*argv, answers=answers), self.output())
                     self.assertIn("Nothing to change", self.output())
@@ -503,7 +504,7 @@ class SkillLimitsTests(CliTestCase):
         manifest = json.loads(path.read_text(encoding="utf-8"))
         del manifest["skill_limits"], manifest["settings"]
         path.write_text(json.dumps(manifest), encoding="utf-8")
-        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("", "yes")), self.output())
+        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("", "", "yes")), self.output())
         self.assertEqual((True, self.RULES), self.current())
 
     def test_malformed_permissions_stop_before_any_change(self):
@@ -512,6 +513,116 @@ class SkillLimitsTests(CliTestCase):
         self.assertEqual(1, self.run_main("--yes", "--parts", "guard"))
         self.assertEqual(2, self.run_main("--yes", "--parts", "jvm", "--skill-limits", "yes"), "needs guard")
         self.assertEqual(before, tree(self.claude))
+
+
+class DangerBandTests(CliTestCase):
+    KEY = st.PLUGIN_DIRS_KEY
+    OTHERS = os.pathsep.join(["D:/mods/one", "~/mods/two"])
+    INSTALL = ("--yes", "--parts", "guard", "--no-exclude")
+
+    def setUp(self):
+        super().setUp()
+        self.mod = self.claude / "agent-stack" / "hooks" / "mods" / "danger-band"
+        self.ours = self.mod.as_posix()
+
+    def value(self):
+        return st.load(self.settings_path).get("env", {}).get(self.KEY)
+
+    def test_install_adds_the_dir_and_keeps_others(self):
+        self.write_settings({"env": {self.KEY: self.OTHERS}})
+        self.assertEqual(0, self.run_main(*self.INSTALL), self.output())
+        self.assertEqual(self.OTHERS + os.pathsep + self.ours, self.value())
+        installed = {k for k, v in tree(self.mod).items() if v is not None}
+        self.assertEqual({".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.tsx", "types/index.d.ts"},
+                         installed)
+        self.lines.clear()
+        self.assertEqual(0, self.run_main(*self.INSTALL))
+        self.assertIn("Nothing to change", self.output())
+
+    def test_no_and_uninstall_remove_only_ours(self):
+        for before in ({"env": {self.KEY: self.OTHERS, "OTHER": "1"}}, {"env": {"OTHER": "1"}}, {}):
+            for undo in ((*self.INSTALL, "--danger-band", "no"), ("--yes", "--parts", "jvm"), ("--uninstall", "--yes")):
+                with self.subTest(before=before, undo=undo):
+                    self.write_settings(before)
+                    self.assertEqual(0, self.run_main(*self.INSTALL, "--danger-band", "yes"), self.output())
+                    self.assertIn(self.ours, self.value())
+                    self.assertEqual(0, self.run_main(*undo), self.output())
+                    self.assertEqual(before.get("env"), st.load(self.settings_path).get("env"))
+                    self.assertFalse(self.mod.exists())
+        self.assertNotIn("did not add that entry", self.output())
+
+    def test_users_own_entry_is_not_repeated_and_stays(self):
+        for spelling in (str(self.mod), "~/.claude/agent-stack/hooks/mods/danger-band/", self.ours.upper()):
+            for undo in ((*self.INSTALL, "--danger-band", "no"), ("--uninstall", "--yes")):
+                with self.subTest(spelling=spelling, undo=undo):
+                    self.write_settings({"env": {self.KEY: spelling}})
+                    self.assertEqual(0, self.run_main(*self.INSTALL, "--danger-band", "yes"), self.output())
+                    self.assertEqual(spelling, self.value())
+                    self.lines.clear()
+                    self.assertEqual(0, self.run_main(*undo), self.output())
+                    self.assertEqual(spelling, self.value())
+                    self.assertIn("did not add that entry", self.output())
+
+    def test_refusals(self):
+        for env in ([], {self.KEY: ["D:/mods/one"]}, {self.KEY: None}):
+            with self.subTest(env=env):
+                self.write_settings({"env": env})
+                before = tree(self.claude)
+                self.assertEqual(1, self.run_main(*self.INSTALL))
+                self.assertEqual(before, tree(self.claude))
+        self.write_settings({})
+        before = tree(self.claude)
+        self.assertEqual(2, self.run_main("--yes", "--parts", "jvm", "--danger-band", "yes"), "needs guard")
+        self.assertEqual(before, tree(self.claude))
+
+    def test_files_without_the_entry_when_it_cannot_be_added(self):
+        self.write_settings({})
+        with mock.patch.dict("os.environ", {self.KEY: "D:/mods/one"}):
+            self.assertEqual(0, self.run_main(*self.INSTALL), self.output())
+        self.assertIsNone(self.value())
+        self.assertIn("is set in your environment", self.output())
+        split = self.fake.home / f"a{os.pathsep}b" / ".claude"
+        split.mkdir(parents=True)
+        with mock.patch.object(install, "claude_home", lambda: split):
+            self.assertEqual(0, self.run_main(*self.INSTALL), self.output())
+        self.assertNotIn("env", st.load(split / "settings.json"))
+        self.assertIn("its path contains", self.output())
+
+    def test_folder_with_a_kept_foreign_file_is_not_connected(self):
+        self.write_settings({})
+        theirs = self.mod / "hooks" / "register.tsx"
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text("theirs", encoding="utf-8")
+        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("", "", "n", "yes")), self.output())
+        self.assertIsNone(self.value())
+        self.assertEqual("theirs", theirs.read_text(encoding="utf-8"))
+        self.assertIn("did not write (hooks/register.tsx)", self.output())
+        self.assertNotIn(f"add to env.{self.KEY}", self.output())
+        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("", "", "y", "yes")), self.output())
+        self.assertEqual(self.ours, self.value())
+
+    def test_value_inherited_from_a_session_does_not_block_the_card(self):
+        self.write_settings({})
+        self.assertEqual(0, self.run_main(*self.INSTALL), self.output())
+        with mock.patch.dict("os.environ", {self.KEY: self.ours}):
+            for answer, want in (("no", None), ("yes", self.ours)):
+                self.assertEqual(0, self.run_main(*self.INSTALL, "--danger-band", answer), self.output())
+                self.assertEqual(want, self.value())
+
+    def test_dry_run_changes_nothing(self):
+        self.write_settings({"env": {self.KEY: self.OTHERS}})
+        before = tree(self.claude)
+        self.assertEqual(0, self.run_main("--dry-run", "--parts", "guard"))
+        self.assertIn(f"add to env.{self.KEY}", self.output())
+        self.assertEqual(before, tree(self.claude))
+
+    def test_answer_is_remembered(self):
+        self.assertEqual(0, self.run_main("--parts", "guard", answers=Answers("", "n", "yes")), self.output())
+        self.assertIn("desktop app", self.output())
+        self.assertIn("settings.json", self.output())
+        self.assertEqual(0, self.run_main(*self.INSTALL), self.output())
+        self.assertIsNone(self.value())
+        self.assertFalse(self.mod.exists())
 
 
 class CyrillicHomeTests(CliTestCase):

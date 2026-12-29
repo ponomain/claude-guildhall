@@ -21,7 +21,7 @@ git clone --branch v0.3.0 https://github.com/ponomain/claude-guildhall; py claud
 
 `v0.3.0` is a release tag, so you run a released version and not whatever is on `main` today. Tags here are not signed, and whoever controls the repository can move one.
 
-The installer asks which parts you want and, with `logging`, which client or NDA folders must never be logged. With `guard` it also asks whether to turn off [shell lines in skills](docs/install-common.md#skill-settings). It shows the plan and applies it only after you type `yes`. Keep the cloned folder: you need it to update and uninstall.
+The installer asks which parts you want and, with `logging`, which client or NDA folders must never be logged. With `guard` it also asks whether to turn off [shell lines in skills](docs/install-common.md#skill-settings) and whether to install the [danger card](docs/install-common.md#danger-card). It shows the plan and applies it only after you type `yes`. Keep the cloned folder: you need it to update and uninstall.
 
 | Part | What you get | Default |
 |---|---|---|
@@ -30,7 +30,7 @@ The installer asks which parts you want and, with `logging`, which client or NDA
 | `llm-app` | 2 agents and 4 skills for Python LLM applications: LangGraph agents, MCP clients, retrieval over pgvector, evals and tracing; `ai-app-security` is shared with `local-ai` and `web`; no hooks | no |
 | `web` | 2 agents and 1 skill (`ai-app-security`) for JavaScript/TypeScript web applications: Node.js backends and their frontend, including LLM API calls; no hooks | no |
 | `logging` | logs of prompts and subagent runs, `/privacy`, `/retro-review`, a weekly review reminder (`/review-reminder off` stops it) | yes |
-| `guard` | checks on GitHub writes and destructive commands; asks before risky commands such as installing packages or reading secret files, before a command runs a file from a skill folder or installs a skill, and before changes to instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/rules`), agents, skills, commands, git hooks and the stack's own hooks; its questions start with `🔴 DANGER:` unless they are only about ordinary GitHub writes or package installs; Claude must explain a shell command before you are asked to approve it (`/explain off` stops it) | yes |
+| `guard` | checks on GitHub writes and destructive commands; asks before risky commands such as installing packages or reading secret files, before a command runs a file from a skill folder or installs a skill, and before changes to instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/rules`), agents, skills, commands, git hooks and the stack's own hooks; its questions start with `🔴 DANGER:` unless they are only about ordinary GitHub writes or package installs; optionally a red card in the desktop app while a `DANGER` question waits (`/danger-band off` hides it); Claude must explain a shell command before you are asked to approve it (`/explain off` stops it) | yes |
 | `tokens` | token report per session, `/token-review`; adds `logging` | no |
 
 `jvm`, `local-ai`, `llm-app` and `web` also install `/commit` and one shared agent, `prompt-engineer`, which writes and edits agent instruction files (`CLAUDE.md`, `SKILL.md`, agent definitions).
@@ -46,7 +46,7 @@ The stack's commands name each subagent before launching it and wait for your ye
 ## What changes on your computer
 
 - Files are added to your user-level `.claude` folder, so the agents and skills appear in every Claude Code session.
-- `logging`, `guard` and `tokens` add hooks to `settings.json`, after backing it up. With `guard` and your yes, two settings are added too, and your other skills and commands that use `!` shell lines stop running them. `CLAUDE.md` is never edited.
+- `logging`, `guard` and `tokens` add hooks to `settings.json`, after backing it up. With `guard` and your yes, two settings are added too, and your other skills and commands that use `!` shell lines stop running them. If you also want the danger card, its folder is added to `CLAUDE_CODE_PLUGIN_DIRS` under `env`. `CLAUDE.md` is never edited.
 - In a project, `/jvm` and `/local-ai` add agents' proposed lines to `STATE.md` or `HANDOFF.md` only after your yes, and create a missing one only if you also agree to a new file ([details](docs/workflows.md)). They commit nothing.
 - `/commit` shows your changes and proposes the files and message. It commits only after your yes and never pushes.
 - A same-named file of yours is kept unless you choose to replace it; then your copy goes to `agent-stack\backup\`.

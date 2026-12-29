@@ -27,6 +27,9 @@ HOOKS = "agent-stack/hooks"
 _SUPPORT = ("agent_stack_common.py", "agent_stack_cli.py", "state_tool.py", "session_recover.py")
 _LOGGING_HOOKS = ("agent_stack_common.py", "agent_log.py", "agent_stack_cli.py", "state_tool.py",
                   "session_recover.py", "retro_digest.py", "retro_guard.py", "review_reminder.py")
+DANGER_BAND = f"{HOOKS}/mods/danger-band"
+# Listed by hand: the mod's test and tsconfig.json stay in the repository.
+_DANGER_BAND_FILES = (".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.tsx", "types/index.d.ts")
 _TOKEN_SCRIPTS = ("usage_report.py", "token_digest.py", "advice_guard.py")
 _SKIP_NAMES = {"README.md", "__pycache__", "tests"}
 
@@ -79,7 +82,8 @@ def _delegation(repo: Path) -> FileSpec:
     return FileSpec(repo / "common" / "DELEGATION.md", "agent-stack/DELEGATION.md", False)
 
 
-def files_for(repo: Path, parts: set[str]) -> list[FileSpec]:
+def files_for(repo: Path, parts: set[str], danger_band: bool = False) -> list[FileSpec]:
+    """`danger_band` adds the danger card mod and counts only together with the guard part."""
     parts = resolve(parts)
     specs: list[FileSpec] = [_common(repo, "commands", "guildhall.md")]
     if "jvm" in parts:
@@ -111,6 +115,9 @@ def files_for(repo: Path, parts: set[str]) -> list[FileSpec]:
         # explain_guard is standalone; skill_guard loads github_guard/github_guard.py next to it.
         specs += _hooks(repo, ("explain_guard.py", "skill_guard.py"))
         specs.append(_common(repo, "commands", "explain.md"))
+        if danger_band:
+            mod = repo / "common" / "hooks" / "mods" / "danger-band"
+            specs += [FileSpec(mod / n, f"{DANGER_BAND}/{n}", False) for n in _DANGER_BAND_FILES]
     if "tokens" in parts:
         specs += [FileSpec(repo / "common" / "usage" / n, f"{HOOKS}/{n}", False) for n in _TOKEN_SCRIPTS]
         specs += [_common(repo, "commands", "token-review.md"), _common(repo, "agents", "token-analyst.md")]
