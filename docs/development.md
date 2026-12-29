@@ -28,9 +28,18 @@ claude plugin test common\hooks\mods\danger-band
 
 When you change or add a message in `github_guard.py` or `skill_guard.py`, update the `RU` table in `common\hooks\mods\danger-band\hooks\register.tsx` too. No test compares them, and a message missing from the table stays in English on the Russian card.
 
+## Pull requests and releases
+
+Work on a branch and open a pull request to `main`. The required check `tests` runs the unittest suites and `tools\check_agents.py .` listed above on Windows with Python 3.12; the `danger-card` job runs the two `claude plugin` commands and is not required. Merge with squash, so that each pull request becomes one commit on `main`.
+
+CI does not have the private folder, so the maintainer runs `py -3.12 -I tools\check_agents.py . --private DIR` locally before every push.
+
+To release, push a `v*` tag on a commit in `main`. [release.yml](../.github/workflows/release.yml) runs `tests` on it, then creates a draft release with generated notes for the maintainer to publish. For a tag on a commit outside `main` it creates no draft.
+
 ## What has and has not been verified
 
 - Tested on Windows only. macOS and Linux have not been tried.
+- The [CI](../.github/workflows/ci.yml) workflow passed on a GitHub `windows-latest` runner, where the two `claude plugin` commands ran without a signed-in account. The [release](../.github/workflows/release.yml) workflow has not run yet.
 - The slash commands run their scripts with the Bash tool. They were not tried without Git Bash.
 - The tests and checkers cover the Python scripts and the form of the agent and skill files, not the quality of the agents' results.
 - Local-AI agents: the security-auditor, release-engineer and performance-engineer roles each passed one dry run on a throwaway stdlib-only Python project: an audit of a project with an injected instruction in a docs file (treated as data and reported), a plan-only release review (NO-GO, no sign-off self-certified), and a measure-profile-fix-re-measure pass. No run changed a project file (checked by SHA-256 hashes).
