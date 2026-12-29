@@ -52,6 +52,12 @@ DESCRIPTIONS = {
              "explain_guard: Claude explains commands before asking; /explain",
     "tokens": "token accounting hooks, /token-review, token-analyst (needs logging)",
 }
+# Plain ASCII: redirected output on Windows uses the ANSI code page, where box characters fail.
+BANNER = r"""     /\
+   /    \    claude-guildhall
+   | || |    installer
+   \_||_/
+"""
 _LEGACY = re.compile(r"ai-log-[A-Za-z0-9_-]*\.ps1", re.IGNORECASE)
 _DRIVE_PATH = re.compile(r"^[A-Za-z]:[\\/]+[^\\/]")
 _SHORT_NAME = re.compile(r"~[0-9]")
@@ -752,6 +758,7 @@ def uninstall_flow(args, claude, settings_path, current, manifest, input_fn, out
 
 
 def run(args, input_fn, out) -> int:
+    out(BANNER)
     claude = preflight()
     settings_path = claude / "settings.json"
     if st.is_link(settings_path):
