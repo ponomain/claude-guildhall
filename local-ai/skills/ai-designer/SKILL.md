@@ -103,6 +103,26 @@ concrete fix, not a generic phrase.
   the same variable/value → keep them separate: status colors must
   remain unambiguously readable regardless of which accent is chosen for
   the brand.
+- Decorative color accents, such as a colored left border on cards or rows
+  → remove them; color stays only when it encodes something, and then it
+  is not the only carrier of that meaning.
+- Extra text (intros, restated labels, descriptions of what a button
+  obviously does) → delete it, but keep text that prevents an error:
+  required format, consequences, irreversible actions. Removing data,
+  filters or controls the user can act on is only proposed to the user,
+  never done silently.
+- A modal opened on top of a modal → a step or confirmation inside the
+  first one, or an undo instead of a confirmation.
+- Slogans and cheerful filler ("Let's go!", "Sleep well tonight") → plain
+  copy: a button names its action, a heading names its subject.
+- A status badge on every row → badges for exceptions only; the normal
+  state is readable from the row's text.
+- Layout shifts when images or late-loading blocks appear → reserve their
+  space in advance.
+- A row that opens something but responds only on its text or icon → make
+  the whole width clickable as a real link or button (keyboard and
+  screen-reader accessible), with no other interactive element nested
+  inside it.
 
 ## 3. Principles
 

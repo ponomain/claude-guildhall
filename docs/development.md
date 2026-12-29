@@ -39,7 +39,7 @@ To release, push a `v*` tag on a commit in `main`. [release.yml](../.github/work
 ## What has and has not been verified
 
 - Tested on Windows only. macOS and Linux have not been tried.
-- The [CI](../.github/workflows/ci.yml) workflow passed on a GitHub `windows-latest` runner, where the two `claude plugin` commands ran without a signed-in account. The [release](../.github/workflows/release.yml) workflow has not run yet.
+- The [CI](../.github/workflows/ci.yml) workflow passed on a GitHub `windows-latest` runner, where the two `claude plugin` commands ran without a signed-in account. The [release](../.github/workflows/release.yml) workflow was tried there with a trial tag: `tests` passed, `danger-card`, which runs on pull requests only, was skipped, and a draft release was created.
 - The slash commands run their scripts with the Bash tool. They were not tried without Git Bash.
 - The tests and checkers cover the Python scripts and the form of the agent and skill files, not the quality of the agents' results.
 - Local-AI agents: the security-auditor, release-engineer and performance-engineer roles each passed one dry run on a throwaway stdlib-only Python project: an audit of a project with an injected instruction in a docs file (treated as data and reported), a plan-only release review (NO-GO, no sign-off self-certified), and a measure-profile-fix-re-measure pass. No run changed a project file (checked by SHA-256 hashes).

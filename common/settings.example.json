@@ -14,6 +14,8 @@
       "Read(//**/.env.*.local)",
       "Read(//**/.env.production)",
       "Read(//**/.env.staging)",
+      "Read(//**/.env.development)",
+      "Read(//**/.env.test)",
       "Read(//**/id_rsa)",
       "Read(//**/id_dsa)",
       "Read(//**/id_ecdsa)",
@@ -22,7 +24,11 @@
       "Read(~/.aws/credentials)",
       "Read(~/.npmrc)",
       "Read(~/.pypirc)",
-      "Read(~/.git-credentials)"
+      "Read(~/.git-credentials)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.cache/huggingface/token)",
+      "Read(~/AppData/Roaming/GitHub CLI/hosts.yml)",
+      "Read(~/.config/gh/hosts.yml)"
     ]
   },
   "hooks": {

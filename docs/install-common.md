@@ -287,11 +287,12 @@ Optional, and only by hand: `install.py` does not add these rules, and leaves th
 
 | Files | Where |
 |---|---|
-| `.env`, `.env.local`, `.env.*.local`, `.env.production`, `.env.staging` | any folder |
+| `.env`, `.env.local`, `.env.*.local`, `.env.production`, `.env.staging`, `.env.development`, `.env.test` | any folder |
 | private SSH keys `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`, and PuTTY keys `*.ppk` | any folder |
 | `.aws\credentials`, `.npmrc`, `.pypirc`, `.git-credentials` | your home folder only, so a project's own `.npmrc` stays open |
+| login files of Claude Code (`.claude\.credentials.json`), Hugging Face (`.cache\huggingface\token`) and the GitHub CLI (`AppData\Roaming\GitHub CLI\hosts.yml` on Windows, `.config/gh/hosts.yml` on macOS and Linux) | your home folder only |
 
-Claude can then neither read these files nor create or change them with the Edit and Write tools: it cannot fill in a `.env` for you. It gets a refusal, not a question you could approve. `.env.example`, public keys (`.pub`) and certificates stay readable. What the rules miss: [limits.md, Credentials](limits.md#credentials).
+Claude can then neither read these files nor create or change them with the Edit and Write tools: it cannot fill in a `.env` for you, or a `.env.test` that holds only harmless test values. It gets a refusal, not a question you could approve. `.env.example`, public keys (`.pub`) and certificates stay readable. What the rules miss: [limits.md, Credentials](limits.md#credentials).
 
 To let Claude work with one of these files, delete its rule from `permissions.deny`. To keep `.env` closed only in the folder Claude Code runs in and below it, replace `Read(//**/.env)` with `Read(.env)`.
 
