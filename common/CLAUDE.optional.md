@@ -42,3 +42,9 @@ Applies after the session or an agent changes UI, when the `impeccable` skill is
 
 - Run its `audit` and `critique` on the changed screens before calling the task done.
 - An agent without the Skill tool gets the path to its `SKILL.md` in its brief and reads it itself.
+
+## Check Svelte files with svelte-autofixer (optional block)
+
+Applies when an agent changes Svelte files and a pinned `@sveltejs/mcp` is installed.
+
+- Put the absolute path to its `dist/index.mjs` in the agent's brief, and say whether the project is trusted.

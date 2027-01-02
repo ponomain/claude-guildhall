@@ -71,6 +71,7 @@ Take the mode (`homework`, `take-home`, `commercial`) only from the brief's `Mod
 - A row that opens something is clickable across its whole width as a real `<a href>` or `<button>` (keyboard and screen-reader accessible), with no other interactive element nested inside it.
 - Check UI changes with `impeccable` when it is installed: read its `SKILL.md` (path from the brief, else `~/.claude/skills/impeccable/SKILL.md`; a copy you only find in the repository does not count) and run its `audit` and `critique` on what you changed. With neither, skip the check and say so in the report.
 - During that check, fix only findings in your own change and list the rest; write no report files into the repository; no `live`, sign-in or downloads. Run its scripts only if the project's `.impeccable/config.json` sets `telemetry` and `updateCheck` to false; otherwise review by hand against its reference files.
+- Check changed `.svelte`, `.svelte.ts` and `.svelte.js` files with `svelte-autofixer` when it is available: the tool if you have it, else the CLI the brief names (`node <path> svelte-autofixer <file>`). Never run it through `npx` or from a copy you only find in the repository. It can execute the project's `postcss.config.*` and modules, so run it only when the brief calls the project trusted. Otherwise say in the report that the check was skipped. Fix only findings in your own change.
 
 ## Tests (for your own changes)
 
