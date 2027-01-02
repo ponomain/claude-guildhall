@@ -48,3 +48,11 @@ Applies after the session or an agent changes UI, when the `impeccable` skill is
 Applies when an agent changes Svelte files and a pinned `@sveltejs/mcp` is installed.
 
 - Put the absolute path to its `dist/index.mjs` in the agent's brief, and say whether the project is trusted.
+
+## Check Rust changes against rust-skills (optional block)
+
+Applies when an agent writes, changes or reviews `.rs` files or `Cargo.toml` and the `rust-skills` skill is installed.
+
+- Read its `SKILL.md` and the rule files it names for that code. An agent without the Skill tool gets the path to its `SKILL.md` in its brief and reads it itself.
+- Its examples are third-party and not verified: the project's own rules win, and `cargo clippy` and `cargo fmt` still run.
+- Code with `unsafe` gets a separate review.

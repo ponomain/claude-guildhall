@@ -302,7 +302,7 @@ To let Claude work with one of these files, delete its rule from `permissions.de
 
 Rollback: delete the pasted block from that `CLAUDE.md`.
 
-`<STACK_DIR>\common\CLAUDE.optional.md` has five more blocks you can paste the same way: how Claude explains approval requests, rules for documentation people read, how the stack's agents work alongside the superpowers plugin, an `audit` and `critique` of UI changes with `impeccable`, a third-party skill the stack does not install, and a check of Svelte files with `svelte-autofixer` from `@sveltejs/mcp`, which the stack does not install either.
+`<STACK_DIR>\common\CLAUDE.optional.md` has six more blocks you can paste the same way: how Claude explains approval requests, rules for documentation people read, how the stack's agents work alongside the superpowers plugin, an `audit` and `critique` of UI changes with `impeccable`, a check of Svelte files with `svelte-autofixer` from `@sveltejs/mcp`, and a check of Rust changes against `rust-skills`. The last three rely on third-party tools that the stack does not install.
 
 ## 10. Verify
 
