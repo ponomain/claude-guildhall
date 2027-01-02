@@ -302,7 +302,7 @@ To let Claude work with one of these files, delete its rule from `permissions.de
 
 Rollback: delete the pasted block from that `CLAUDE.md`.
 
-`<STACK_DIR>\common\CLAUDE.optional.md` has three more blocks you can paste the same way: how Claude explains approval requests, rules for documentation people read, and how the stack's agents work alongside the superpowers plugin.
+`<STACK_DIR>\common\CLAUDE.optional.md` has four more blocks you can paste the same way: how Claude explains approval requests, rules for documentation people read, how the stack's agents work alongside the superpowers plugin, and an `audit` and `critique` of UI changes with `impeccable`, a third-party skill the stack does not install.
 
 ## 10. Verify
 

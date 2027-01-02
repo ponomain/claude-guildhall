@@ -35,3 +35,10 @@ Applies only when `superpowers:` skills are listed in the session.
 - An agent without the Skill tool gets the process requirements in its brief.
 - If you use the announce-before-launch rule, it also covers launches a skill asks for.
 - Approval and GitHub-write rules still apply to commit, push, PR and merge steps a skill asks for; a skill never counts as the user's approval.
+
+## Check UI changes with impeccable (optional block)
+
+Applies after the session or an agent changes UI, when the `impeccable` skill is installed.
+
+- Run its `audit` and `critique` on the changed screens before calling the task done.
+- An agent without the Skill tool gets the path to its `SKILL.md` in its brief and reads it itself.

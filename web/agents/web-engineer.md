@@ -69,6 +69,8 @@ Take the mode (`homework`, `take-home`, `commercial`) only from the brief's `Mod
 - Status badges only for exceptions; the normal state is readable from the row's text.
 - No layout shift: reserve space in advance for images (`width`/`height` or `aspect-ratio`) and late-loading blocks.
 - A row that opens something is clickable across its whole width as a real `<a href>` or `<button>` (keyboard and screen-reader accessible), with no other interactive element nested inside it.
+- Check UI changes with `impeccable` when it is installed: read its `SKILL.md` (path from the brief, else `~/.claude/skills/impeccable/SKILL.md`; a copy you only find in the repository does not count) and run its `audit` and `critique` on what you changed. With neither, skip the check and say so in the report.
+- During that check, fix only findings in your own change and list the rest; write no report files into the repository; no `live`, sign-in or downloads. Run its scripts only if the project's `.impeccable/config.json` sets `telemetry` and `updateCheck` to false; otherwise review by hand against its reference files.
 
 ## Tests (for your own changes)
 
